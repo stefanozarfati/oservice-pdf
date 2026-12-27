@@ -1,6 +1,6 @@
 // La versione e' la stessa che si legge in Home ("Versione NN"): un numero
 // solo, usato per il nome della cache e per l'aggiornamento automatico.
-const VERSIONE='59';
+const VERSIONE='60';
 const CACHE='oservice-suite-v'+VERSIONE;
 const ASSETS=[
   './','./index.html','./attestati.html','./impaginatore.html','./comprimi.html','./classifiche.html','./retro-foto-orienteering.html','./modifica-pdf.html','./font.html','./volantini.html','./correggi-stampa.html','./manifest.json',
@@ -13,26 +13,28 @@ const ASSETS=[
   './tesseract/core/tesseract-core-lstm.wasm','./tesseract/core/tesseract-core-lstm.wasm.js',
   './pdfjs/pdf.min.js','./pdfjs/pdf.worker.min.js',
   './fonts/manifest.json',
-  './fonts/cinzel/cinzel-400.woff2','./fonts/cinzel/cinzel-700.woff2',
-  './fonts/allura/allura-400.woff2',
-  './fonts/abril-fatface/abril-fatface-400.woff2',
-  './fonts/playfair-display/playfair-display-400.woff2','./fonts/playfair-display/playfair-display-400i.woff2',
-  './fonts/playfair-display/playfair-display-700.woff2','./fonts/playfair-display/playfair-display-700i.woff2',
-  './fonts/lora/lora-400.woff2','./fonts/lora/lora-400i.woff2',
-  './fonts/lora/lora-700.woff2','./fonts/lora/lora-700i.woff2',
-  './fonts/cormorant-garamond/cormorant-garamond-400.woff2','./fonts/cormorant-garamond/cormorant-garamond-400i.woff2',
-  './fonts/cormorant-garamond/cormorant-garamond-700.woff2','./fonts/cormorant-garamond/cormorant-garamond-700i.woff2',
-  './fonts/open-sans/open-sans-400.woff2','./fonts/open-sans/open-sans-400i.woff2',
-  './fonts/open-sans/open-sans-700.woff2','./fonts/open-sans/open-sans-700i.woff2',
-  './fonts/montserrat/montserrat-400.woff2','./fonts/montserrat/montserrat-400i.woff2',
-  './fonts/montserrat/montserrat-700.woff2','./fonts/montserrat/montserrat-700i.woff2',
-  './fonts/oswald/oswald-400.woff2','./fonts/oswald/oswald-700.woff2',
-  './fonts/pt-serif/pt-serif-400.woff2','./fonts/pt-serif/pt-serif-400i.woff2',
-  './fonts/pt-serif/pt-serif-700.woff2','./fonts/pt-serif/pt-serif-700i.woff2',
-  './fonts/roboto-mono/roboto-mono-400.woff2','./fonts/roboto-mono/roboto-mono-400i.woff2',
-  './fonts/roboto-mono/roboto-mono-700.woff2','./fonts/roboto-mono/roboto-mono-700i.woff2',
-  './fonts/dancing-script/dancing-script-400.woff2','./fonts/dancing-script/dancing-script-700.woff2',
-  './fonts/sacramento/sacramento-400.woff2'
+  // I font della Suite si caricano SEMPRE come .ttf (fonts/manifest.json e font-manager.js):
+  // pdf-lib non sa incorporare un .woff2, e nessuno li chiede. In cache vanno quelli veri.
+  './fonts/cinzel/cinzel-400.ttf','./fonts/cinzel/cinzel-700.ttf',
+  './fonts/allura/allura-400.ttf',
+  './fonts/abril-fatface/abril-fatface-400.ttf',
+  './fonts/playfair-display/playfair-display-400.ttf','./fonts/playfair-display/playfair-display-400i.ttf',
+  './fonts/playfair-display/playfair-display-700.ttf','./fonts/playfair-display/playfair-display-700i.ttf',
+  './fonts/lora/lora-400.ttf','./fonts/lora/lora-400i.ttf',
+  './fonts/lora/lora-700.ttf','./fonts/lora/lora-700i.ttf',
+  './fonts/cormorant-garamond/cormorant-garamond-400.ttf','./fonts/cormorant-garamond/cormorant-garamond-400i.ttf',
+  './fonts/cormorant-garamond/cormorant-garamond-700.ttf','./fonts/cormorant-garamond/cormorant-garamond-700i.ttf',
+  './fonts/pt-serif/pt-serif-400.ttf','./fonts/pt-serif/pt-serif-400i.ttf',
+  './fonts/pt-serif/pt-serif-700.ttf','./fonts/pt-serif/pt-serif-700i.ttf',
+  './fonts/open-sans/open-sans-400.ttf','./fonts/open-sans/open-sans-400i.ttf',
+  './fonts/open-sans/open-sans-700.ttf','./fonts/open-sans/open-sans-700i.ttf',
+  './fonts/montserrat/montserrat-400.ttf','./fonts/montserrat/montserrat-400i.ttf',
+  './fonts/montserrat/montserrat-700.ttf','./fonts/montserrat/montserrat-700i.ttf',
+  './fonts/oswald/oswald-400.ttf','./fonts/oswald/oswald-700.ttf',
+  './fonts/roboto-mono/roboto-mono-400.ttf','./fonts/roboto-mono/roboto-mono-400i.ttf',
+  './fonts/roboto-mono/roboto-mono-700.ttf','./fonts/roboto-mono/roboto-mono-700i.ttf',
+  './fonts/dancing-script/dancing-script-400.ttf','./fonts/dancing-script/dancing-script-700.ttf',
+  './fonts/sacramento/sacramento-400.ttf'
 ];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting()));});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});

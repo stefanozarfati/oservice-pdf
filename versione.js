@@ -14,10 +14,14 @@
       if (sessionStorage.getItem('ricaricata') === d.versione) return;
       sessionStorage.setItem('ricaricata', d.versione);
 
-      if ('caches' in window) {
-        const k = await caches.keys();
-        await Promise.all(k.map(n => caches.delete(n)));
-      }
+      // Le cache NON si cancellano da qui. Ci pensa gia' il service worker: a ogni
+      // versione cambia nome alla sua cache, la riempie in 'install' e cancella le
+      // vecchie in 'activate'. Cancellarle qui lasciava la Suite SENZA copia offline
+      // tutte le volte che il service worker nuovo era gia' attivo (altra scheda, o
+      // pagina ripresa dalla cache con il timbro vecchio): update() non trovava niente
+      // da installare e la cache restava vuota fino alla pubblicazione dopo.
+      // Riprodotto il 27/12/2026: 68 file in cache diventati 1, e in gara senza rete
+      // nessuno strumento si sarebbe aperto.
       if ('serviceWorker' in navigator) {
         const reg = await navigator.serviceWorker.getRegistration();
         if (reg) { if (reg.waiting) reg.waiting.postMessage('aggiornati'); await reg.update(); }
