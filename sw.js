@@ -1,6 +1,6 @@
 // La versione e' la stessa che si legge in Home ("Versione NN"): un numero
 // solo, usato per il nome della cache e per l'aggiornamento automatico.
-const VERSIONE='77';
+const VERSIONE='78';
 const CACHE='oservice-suite-v'+VERSIONE;
 // I motori pesanti stanno in una cache A PARTE che NON cambia nome a ogni pubblicazione.
 // Prima finivano nella cache versionata: ogni aggiornamento della Suite (anche di una virgola
@@ -43,7 +43,15 @@ const ASSETS=[
   './fonts/dancing-script/dancing-script-400.ttf','./fonts/dancing-script/dancing-script-700.ttf',
   './fonts/sacramento/sacramento-400.ttf'
 ];
-self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting()));});
+self.addEventListener('install',e=>{
+  e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting()));
+  // Il convertitore HEIC (2,9 MB) si scarica in sottofondo nella cache dei motori: non rallenta
+  // l'installazione, non si riscarica a ogni versione, e cosi' le foto dell'iPhone si convertono
+  // anche in gara senza rete (prima al primo uso offline falliva, e il messaggio lo diceva).
+  e.waitUntil(caches.open(MOTORI).then(async c=>{
+    try{ if(!(await c.match('./lib/heic-to.js'))) await c.add('./lib/heic-to.js'); }catch(_){}
+  }));
+});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE&&k!==MOTORI).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
 self.addEventListener('message',e=>{ if(e.data==='aggiornati')self.skipWaiting(); });
 
