@@ -84,25 +84,47 @@ const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 // sopra degli spazi: stessa lunghezza, quindi tutti i riferimenti interni
 // del PDF (la tabella xref) restano validi e il file non va ricostruito.
 const PAT = /\/Group\s*<<[^<>]{0,200}?\/S\s*\/Transparency[^<>]{0,200}?>>/g;
+// Si lavora SOLO dentro gli oggetti che sono pagine. Prima la ricerca correva su tutto il file:
+// un gruppo di trasparenza CMYK dentro una figura (Form XObject) di un PDF sano - tipico di
+// OCAD, Illustrator, InDesign - veniva cancellato lo stesso, e il file usciva "corretto"
+// quando non c'era niente da correggere.
+const OBJ_RE = /(\d+)\s+(\d+)\s+obj\b([\s\S]*?)\bendobj/g;
+const E_PAGINA = /\/Type\s*\/Page(?![a-zA-Z])/;
 
+const DECODER = new TextDecoder('latin1');
 function aStringa(u8) {
-  let s = '', CH = 0x8000;
-  for (let i = 0; i < u8.length; i += CH) s += String.fromCharCode.apply(null, u8.subarray(i, i + CH));
-  return s;
+  // latin1: un byte = un carattere, quindi le posizioni nella stringa sono le stesse dei byte.
+  // (Prima si concatenava a pezzi da 32 KB: su una mappa da 200 MB ci metteva un'eternita'.)
+  return DECODER.decode(u8);
 }
 
 function correggi(u8) {
+  if (u8.length < 5 || u8[0] !== 0x25 || u8[1] !== 0x50 || u8[2] !== 0x44 || u8[3] !== 0x46)
+    return { errore: 'non sembra un PDF (manca l\u2019intestazione %PDF)' };
   const s = aStringa(u8);
-  let n = 0, indiretti = 0;
-  PAT.lastIndex = 0;
+  if (/\/Encrypt[\s\/\d]/.test(s)) return { errore: 'PDF protetto da password: non posso controllarlo' };
+  let n = 0, indiretti = 0, pagine = 0;
+  OBJ_RE.lastIndex = 0;
   let m;
-  while ((m = PAT.exec(s)) !== null) {
-    if (m[0].indexOf('DeviceCMYK') < 0) continue;
-    for (let i = m.index; i < m.index + m[0].length; i++) u8[i] = 32;
-    n++;
+  while ((m = OBJ_RE.exec(s)) !== null) {
+    const corpo = m[3];
+    if (!E_PAGINA.test(corpo)) continue;
+    pagine++;
+    const inizio = m.index + m[0].length - 6 - corpo.length;   // 6 = "endobj"
+    PAT.lastIndex = 0;
+    let g;
+    while ((g = PAT.exec(corpo)) !== null) {
+      if (g[0].indexOf('DeviceCMYK') < 0) continue;
+      const a = inizio + g.index;
+      for (let i = a; i < a + g[0].length; i++) u8[i] = 32;     // spazi: stessa lunghezza, xref ancora valida
+      n++;
+    }
+    if (/\/Group\s+\d+\s+0\s+R/.test(corpo)) indiretti++;     // gruppo scritto in un oggetto a parte: qui non lo tocco
   }
-  if (!n && /\/Group\s+\d+\s+0\s+R/.test(s)) indiretti = 1;
-  return { n, indiretti };
+  if (!pagine) return { errore: /\/ObjStm/.test(s)
+    ? 'le pagine di questo PDF sono compresse in un object stream: non riesco a controllarle qui'
+    : 'non trovo le pagine di questo PDF' };
+  return { n, indiretti, pagine };
 }
 
 const esiti = [];
@@ -148,7 +170,15 @@ async function elabora(files) {
     try {
       const u8 = new Uint8Array(await f.arrayBuffer());
       const r = correggi(u8);
-      if (r.n) {
+      if (r.errore) {
+        esiti.push({ nome: f.name, classe: 'ko', testo: r.errore, blob: null });
+        ko++;
+      } else if (r.n && r.indiretti) {
+        esiti.push({ nome: f.name, nuovo: nomeCorretto(f.name), classe: 'corretto',
+                     testo: 'corretto in parte (' + r.indiretti + (r.indiretti === 1 ? ' pagina ha' : ' pagine hanno') + ' il gruppo scritto a parte: controllale)',
+                     blob: new Blob([u8], { type: 'application/pdf' }) });
+        ok++;
+      } else if (r.n) {
         esiti.push({ nome: f.name, nuovo: nomeCorretto(f.name), classe: 'corretto',
                      testo: 'corretto', blob: new Blob([u8], { type: 'application/pdf' }) });
         ok++;
@@ -180,14 +210,20 @@ $('fileIn').onchange = () => { const f = [...$('fileIn').files]; $('fileIn').val
 drop.addEventListener('drop', (e) => { if (e.dataTransfer && e.dataTransfer.files.length) elabora(e.dataTransfer.files); });
 
 $('btnAll').onclick = async () => {
-  for (const e of esiti) { if (e.blob) { scarica(e); await new Promise((r) => setTimeout(r, 350)); } }
+  const da = esiti.filter((e) => e.blob);
+  for (let i = 0; i < da.length; i++) {
+    setStatus('Scarico ' + (i + 1) + ' di ' + da.length + '\u2026');
+    scarica(da[i]);
+    await new Promise((r) => setTimeout(r, 700));     // il browser chiede il permesso per piu' file: diamogli il tempo di rispondere
+  }
+  setStatus('Scaricati ' + da.length + ' file. Se il browser ne ha bloccato qualcuno, usa il pulsante «Scarica» accanto al file.', 'ok');
 };
 $('btnClear').onclick = () => { esiti.length = 0; disegna(); setStatus(''); };
 
 window.__test = { correggi, elabora, esiti, nomeCorretto };
 disegna();
 </script>
-<script>window.VERSIONE="68";</script>
+<script>window.VERSIONE="69";</script>
 <script src="versione.js"></script>
 </body>
 </html>
