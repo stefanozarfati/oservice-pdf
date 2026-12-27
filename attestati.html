@@ -584,7 +584,18 @@ $('#projSave').onclick=async()=>{const name=$('#projName').value.trim();if(!name
 function rows(){return $('#data').value.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>l.split(/[;\t]/).map(s=>s.trim()));}
 $('#data').addEventListener('input',()=>{const r=rows();$('#count').textContent=r.length?`${r.length} partecipanti`:'';refreshColSelects();renderOverlay();});
 function refreshColSelects(){ document.querySelectorAll('#fields .fld').forEach((d,i)=>{ const sel=d.querySelector('.colsel'); if(sel){ const f=FIELDS[i]; if(f&&f.type==='var'){ const cur=varColIndex(f); const tmp=document.createElement('div'); tmp.innerHTML=colSelectHTML(f); const fresh=tmp.firstChild; fresh.value=cur; sel.replaceWith(fresh); fresh.onchange=e=>{f.col=+e.target.value;renderOverlay();}; } } }); }
-function valueFor(f,row){if(f.type==='fix')return f.value; const vars=FIELDS.filter(x=>x.type==='var');const idx=(f.col!=null)?f.col:vars.indexOf(f);return (row&&row[idx])||f.label.toUpperCase();}
+// Il segnaposto maiuscolo (NOME, CLASSE...) serve SOLO a far vedere il campo nell'anteprima
+// quando non ci sono ancora dati. Sugli attestati veri non deve finire mai: una riga con una
+// casella vuota stampava "CLASSE" a caratteri cubitali sul diploma del partecipante.
+let caselleVuote = 0;
+function valueFor(f,row,anteprima){
+  if(f.type==='fix')return f.value;
+  const vars=FIELDS.filter(x=>x.type==='var');const idx=(f.col!=null)?f.col:vars.indexOf(f);
+  const v=row&&row[idx];
+  if(v!==undefined&&v!=='')return v;
+  if(!anteprima&&row)caselleVuote++;
+  return anteprima?f.label.toUpperCase():'';
+}
 // ---- overlay anteprima ----
 const stage=$('#stage'),overlay=$('#overlay');
 function stageW(){return stage.clientWidth||640;}
@@ -619,7 +630,7 @@ function renderOverlay(){
     {const _maxLines=f.maxLines||99;const _maxW=((f.maxw||100)/100)*sw;
       let _sz=f.size;const _szMin=Math.max(8,Math.round(f.size*0.5));let _lines;
       do{_mctx.font=(FONTS[f.font]&&FONTS[f.font].weight||400)+' '+(_sz*pxPerPt)+'px '+((FONTS[f.font]&&FONTS[f.font].css)||'sans-serif');
-        _lines=wrapByMeasure(s=>_mctx.measureText(s).width,valueFor(f,r),_maxW);
+        _lines=wrapByMeasure(s=>_mctx.measureText(s).width,valueFor(f,r,true),_maxW);
         if(_lines.length<=_maxLines||_sz<=_szMin)break;_sz--;}while(true);
       el.style.fontSize=(_sz*pxPerPt)+'px';el.textContent=_lines.join('\n');}
     el.onmousedown=e=>startDrag(e,f);
@@ -653,6 +664,7 @@ $('#gen').onclick=async()=>{
   const data=rows();if(!data.length){alert('Inserisci almeno un partecipante.');return;}
   if(!BASE){alert('Carica una grafica di base.');return;}
   $('#gen').disabled=true;$('#gen').textContent='Genero…';
+  caselleVuote=0;
   try{
     const doc=await PDFDocument.create();doc.registerFontkit(fontkit);
     let baseEmb=null,basePdf=null;
@@ -686,6 +698,7 @@ $('#gen').onclick=async()=>{
     }
     const bytes=await doc.save();const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
     $('#pvwrap').classList.remove('hidden');$('#pv').src=url+'#toolbar=1';$('#dl').disabled=false;
+    if(caselleVuote)alert('Attenzione: in '+caselleVuote+(caselleVuote===1?' casella della lista manca il dato':' caselle della lista mancano i dati')+'.\nSu quegli attestati il campo resta vuoto (prima ci finiva scritto il nome del campo, tipo CLASSE).');
     $('#dl').onclick=()=>{const a=document.createElement('a');a.href=url;a.download='attestati.pdf';a.click();};
   }catch(e){alert('Errore: '+e.message);console.error(e);}
   finally{$('#gen').disabled=false;$('#gen').textContent='Genera attestati';}
@@ -730,6 +743,6 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     <div class="modal-note">Tutto (campi, testi, font, loghi, base) resta salvato dentro l'app, anche se cancelli i file dal computer.</div>
   </div>
 </div>
-<script>window.VERSIONE="71";</script>
+<script>window.VERSIONE="72";</script>
 <script src="versione.js"></script>
 </body></html>
