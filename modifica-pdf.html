@@ -148,7 +148,7 @@ footer{max-width:760px;margin:26px auto 50px;padding:0 16px;font-family:var(--mo
           <button class="btn" id="rotR" disabled title="Ruota in senso orario">orario &#8635;</button>
         </div>
         <div class="step" style="margin-top:8px"><label for="rotDeg">Angolo</label><input id="rotDeg" type="number" min="0.1" max="360" step="5" value="90"><span>gradi</span></div>
-        <small>Gira attorno al centro della selezione. Il riquadro tratteggiato resta dritto: segna l&rsquo;ingombro, non l&rsquo;inclinazione.</small>
+        <small>Oppure trascina la <b>pallina</b> sopra la selezione (<kbd>Maiusc</kbd> = scatti di 15&deg;). Si gira attorno al centro della selezione; il riquadro tratteggiato resta dritto: segna l&rsquo;ingombro, non l&rsquo;inclinazione.</small>
       </div>
       <h3>Livello (chi copre chi)</h3>
       <div class="box">
@@ -175,7 +175,7 @@ footer{max-width:760px;margin:26px auto 50px;padding:0 16px;font-family:var(--mo
         Clic su una parte della pagina per sceglierla; trascinala per spostarla. Un secondo clic nello stesso punto sceglie l'oggetto sotto.<br><br>
         <b>Più oggetti insieme</b>: <kbd>Maiusc</kbd>+clic aggiunge o toglie un oggetto; <kbd>Maiusc</kbd>+trascina (oppure il pulsante <b>Riquadro</b>) prende tutto quello che sta <i>tutto dentro</i> al riquadro.<br><br>
         <b>Parola intera</b> acceso: clic su una lettera prende tutta la parola. Spegnilo per lavorare lettera per lettera.<br><br>
-        <b>Ruotare</b>: scrivi l'angolo e premi uno dei due versi. Per girare di poco scrivi 1 o 5 gradi.<br><br>
+        <b>Ruotare</b>: trascina la <b>pallina</b> che spunta sopra la selezione (<kbd>Maiusc</kbd> = scatti di 15&deg;, <kbd>Esc</kbd> annulla il giro). Per andare preciso, scrivi l'angolo nel riquadro <b>Rotazione</b> e premi uno dei due versi.<br><br>
         <b>Livelli</b>: <b>Porta avanti</b> scavalca il primo oggetto che copre la selezione, <b>Porta indietro</b> ci passa dietro; <b>In primo piano</b> e <b>In fondo</b> vanno fino in cima o fino in fondo. Con la tastiera: <kbd>Pag&uarr;</kbd> avanti e <kbd>Pag&darr;</kbd> indietro (tenendo <kbd>Maiusc</kbd> vanno fino in cima o fino in fondo).<br><br>
         <kbd>Canc</kbd> elimina, <kbd>Ctrl</kbd>+<kbd>Z</kbd> annulla, <kbd>Esc</kbd> deseleziona.
       </div>
@@ -608,7 +608,7 @@ async function resampleImage(bytes, kind, targetW) {
 /* ============================================================
    STATO E INTERFACCIA
    ============================================================ */
-const S = { doc: null, page: null, contentDirty: false, tpage: null, pageIndex: 0, pageCount: 0, pw: 0, ph: 0, objs: [], circles: null, controlOf: null, sel: [], mode: 'obj', zoom: 1, view: null, undo: [], fileName: 'documento', drag: null, band: null, lastNudge: 0, dirty: false, lastHit: null, rz: null, pending: null, word: true, box: false, rot: null };
+const S = { doc: null, page: null, contentDirty: false, tpage: null, pageIndex: 0, pageCount: 0, pw: 0, ph: 0, objs: [], circles: null, controlOf: null, sel: [], mode: 'obj', zoom: 1, view: null, undo: [], fileName: 'documento', drag: null, band: null, lastNudge: 0, dirty: false, lastHit: null, rz: null, pending: null, word: true, box: false, rot: null, rt: null };
 const cv = $('cv'), ov = $('ov'), ctx = cv.getContext('2d'), octx = ov.getContext('2d');
 function setStatus(msg, kind) { const s = $('status'); s.textContent = msg || ''; s.className = 'status' + (kind ? ' ' + kind : ''); }
 const nf = (v, d = 1) => v.toFixed(d).replace('.', ',');
@@ -719,7 +719,7 @@ function drawOverlay(dx = 0, dy = 0) {                 // dx, dy: spostamento pr
   octx.strokeStyle = ACCENT; octx.setLineDash([6 * octx.lineWidth, 4 * octx.lineWidth]); octx.lineWidth *= 1.6;
   const pd = 3 * octx.lineWidth; octx.strokeRect(R.x - pd, R.y - pd, R.w + 2 * pd, R.h + 2 * pd);
   octx.restore();
-  if (!dx && !dy && !S.rz) drawHandles();
+  if (!dx && !dy && !S.rz && !S.rt) drawHandles();
 }
 // ---- maniglie di ridimensionamento (angoli e metà lati), definite sul rettangolo della selezione in coordinate pagina ----
 const HND = [['l', 'b'], ['m', 'b'], ['r', 'b'], ['l', 'm'], ['r', 'm'], ['l', 't'], ['m', 't'], ['r', 't']];
@@ -740,7 +740,24 @@ function drawHandles() {
   const u = selUnion(), sz = Math.min(Math.max(5, ov.width / 190), hRadius() * 2);
   octx.save(); octx.setLineDash([]); octx.lineWidth = Math.max(1, ov.width / 900) * 1.4; octx.strokeStyle = ACCENT; octx.fillStyle = '#fff';
   for (const h of HND) { const [x, y] = handlePos(u, h); octx.fillRect(x - sz / 2, y - sz / 2, sz, sz); octx.strokeRect(x - sz / 2, y - sz / 2, sz, sz); }
+  const [rx, ry] = rotHandlePos(u), tc = handlePos(u, ['m', 't']);     // gambo + pallina per girare
+  octx.beginPath(); octx.moveTo(tc[0], tc[1]); octx.lineTo(rx, ry); octx.stroke();
+  octx.beginPath(); octx.arc(rx, ry, Math.max(6, ov.width / 120), 0, 2 * Math.PI); octx.fill(); octx.stroke();
   octx.restore();
+}
+/* ---- maniglia tonda per girare: sta fuori dal riquadro, oltre il lato alto ----
+   La posizione si ricava dalla direzione "dal basso verso l'alto" del riquadro sulla
+   tela, così resta al posto giusto anche sulle pagine ruotate (/Rotate 90). Se
+   finisce fuori dalla tela la si riporta dentro: meglio sovrapposta che irraggiungibile. */
+function rotHandlePos(u) {
+  const a = page2dev(hx(u, 'm'), hy(u, 't')), b = page2dev(hx(u, 'm'), hy(u, 'b'));
+  const dx = a[0] - b[0], dy = a[1] - b[1], L = Math.hypot(dx, dy) || 1, g = Math.max(20, ov.width / 60), m = 9;
+  return [Math.min(Math.max(a[0] + dx / L * g, m), ov.width - m), Math.min(Math.max(a[1] + dy / L * g, m), ov.height - m)];
+}
+function rotHandleAt(dx, dy) {
+  if (!handlesOk() || !S.sel.length) return false;
+  const [x, y] = rotHandlePos(selUnion()), r = Math.max(14, ov.width / 80);   // sta fuori dal riquadro: può essere comoda da prendere senza rubare spazio alle altre
+  return Math.abs(dx - x) <= r && Math.abs(dy - y) <= r;
 }
 function handleAt(dx, dy) {                              // maniglia sotto il puntatore (coordinate dispositivo)
   if (!handlesOk()) return null;
@@ -873,15 +890,15 @@ function rotCenter() {
   if (!stesso) S.rot = { key, u, x: (u.l + u.r) / 2, y: (u.b + u.t) / 2 };
   return S.rot;
 }
-function rotateSelection(deg) {                        // gradi positivi = antiorario (come si vede sullo schermo)
+function rotateSelection(deg, centro) {                // gradi positivi = antiorario (come si vede sullo schermo); centro = perno già fissato dal trascinamento
   if (!S.sel.length || !isFinite(deg) || !deg) return;
   flushNudge();
   S.lastNudge = 0;                                     // la prossima freccia non si fonde con questo passo di annullamento
-  const c0 = rotCenter(), t = deg * Math.PI / 180, co = Math.cos(t), si = Math.sin(t);
+  const c0 = centro || rotCenter(), t = deg * Math.PI / 180, co = Math.cos(t), si = Math.sin(t);
   // rotazione attorno a (x, y) in convenzione PDF: [cos, sin, -sin, cos, ...]; con -sin si ottiene il giro contrario, cioè l'annulla
   const R = (sn) => [co, sn, -sn, co, c0.x - c0.x * co + c0.y * sn, c0.y - c0.x * sn - c0.y * co];
   applyXform(R(si), R(-si), false);
-  S.rot.u = selUnion();                                // il centro resta quello di prima, l'ingombro no
+  if (S.rot) S.rot.u = selUnion();                     // il centro resta quello di prima, l'ingombro no
   setStatus('Ruotato di ' + nf(Math.abs(deg), 1) + '° in senso ' + (deg > 0 ? 'antiorario' : 'orario') + (S.sel.length > 1 ? ' (' + S.sel.length + ' oggetti insieme)' : '') + '. Ctrl+Z annulla.', 'ok');
 }
 
@@ -1062,6 +1079,11 @@ ov.addEventListener('pointerdown', (e) => {
   const [dx, dy] = eventDev(e);
   if (S.pending) { const [qx, qy] = dev2page(dx, dy); e.preventDefault(); placePending(qx, qy); return; }
   const inSel = (() => { if (!S.sel.length) return false; const R = rectToDev(selUnion()), q = 6; return dx >= R.x - q && dx <= R.x + R.w + q && dy >= R.y - q && dy <= R.y + R.h + q; })();
+  if (!e.altKey && rotHandleAt(dx, dy)) {              // girare trascinando
+    const c = rotCenter(), [cdx, cdy] = page2dev(c.x, c.y), [px, py] = dev2page(dx, dy);
+    S.rt = { id: e.pointerId, c, cdx, cdy, prev: Math.atan2(py - c.y, px - c.x), acc: 0, ang: 0, u: { ...selUnion() }, verso: S.view.A.det < 0 ? -1 : 1 };
+    ov.setPointerCapture(e.pointerId); e.preventDefault(); return;
+  }
   const grab = (e.altKey || inCore(dx, dy)) ? null : handleAt(dx, dy);
   if ((e.shiftKey || (S.box && !inSel)) && !grab) {   // riquadro di selezione (se non si muove resta un clic normale)
     S.band = { x0: dx, y0: dy, x1: dx, y1: dy, id: e.pointerId, add: e.shiftKey, moved: false };
@@ -1097,6 +1119,25 @@ ov.addEventListener('pointermove', (e) => {
     if (!S.band.moved && Math.hypot(dx - S.band.x0, dy - S.band.y0) < 4) return;
     S.band.moved = true; drawBand(S.band); return;
   }
+  if (S.rt && e.pointerId === S.rt.id) {
+    const r = S.rt, [dx, dy] = eventDev(e);
+    if (Math.hypot(dx - r.cdx, dy - r.cdy) < 8) return;              // troppo vicino al perno: l'angolo non si capisce
+    const [px, py] = dev2page(dx, dy), cur = Math.atan2(py - r.c.y, px - r.c.x);
+    let passo = cur - r.prev; passo = Math.atan2(Math.sin(passo), Math.cos(passo));   // passo breve: si può girare oltre il mezzo giro
+    r.acc += passo; r.prev = cur;
+    const q = Math.PI / 12;
+    r.ang = e.shiftKey ? Math.round(r.acc / q) * q : r.acc;          // Maiusc: scatti di 15°
+    const R = rectToDev(r.u);
+    octx.clearRect(0, 0, ov.width, ov.height);
+    octx.save();
+    octx.translate(r.cdx, r.cdy); octx.rotate(r.verso * r.ang); octx.translate(-r.cdx, -r.cdy);
+    octx.globalAlpha = 0.65; octx.drawImage(cv, R.x, R.y, R.w, R.h, R.x, R.y, R.w, R.h); octx.globalAlpha = 1;
+    octx.strokeStyle = ACCENT; octx.lineWidth = Math.max(1, ov.width / 900) * 1.6; octx.setLineDash([6, 4]); octx.strokeRect(R.x, R.y, R.w, R.h);
+    octx.restore();
+    const g = r.ang * 180 / Math.PI;
+    setStatus('Giro di ' + nf(Math.abs(g), 1) + '° in senso ' + (g >= 0 ? 'antiorario' : 'orario') + (e.shiftKey ? ' (scatti di 15°)' : ' — tieni Maiusc per scatti di 15°') + '. Lascia per confermare.');
+    return;
+  }
   if (S.rz && e.pointerId === S.rz.id) {
     const [sx, sy] = rzScale(e); S.rz.sx = sx; S.rz.sy = sy;
     const u = S.rz.u, c = [[u.l, u.b], [u.r, u.b], [u.l, u.t], [u.r, u.t]].map(([x, y]) => page2dev(S.rz.ax + (x - S.rz.ax) * sx, S.rz.ay + (y - S.rz.ay) * sy));
@@ -1107,7 +1148,7 @@ ov.addEventListener('pointermove', (e) => {
     octx.save(); octx.strokeStyle = ACCENT; octx.lineWidth = Math.max(1, ov.width / 900) * 1.6; octx.setLineDash([6, 4]); octx.strokeRect(x0, y0, w, h); octx.restore();
     return;
   }
-  if (!S.drag) { const [mx, my] = eventDev(e), hh = inCore(mx, my) ? null : handleAt(mx, my); ov.style.cursor = hh ? HCUR[hh.join('')] || 'pointer' : (S.box || !S.sel.length ? 'crosshair' : 'move'); }
+  if (!S.drag) { const [mx, my] = eventDev(e), gira = rotHandleAt(mx, my), hh = (gira || inCore(mx, my)) ? null : handleAt(mx, my); ov.style.cursor = gira ? 'grab' : hh ? HCUR[hh.join('')] || 'pointer' : (S.box || !S.sel.length ? 'crosshair' : 'move'); }
   if (!S.drag || e.pointerId !== S.drag.id) return;
   const [dx, dy] = eventDev(e), ddx = dx - S.drag.x0, ddy = dy - S.drag.y0;
   if (!S.drag.moved && Math.hypot(ddx, ddy) < 3) return;
@@ -1123,6 +1164,13 @@ ov.addEventListener('pointerup', (e) => {
     selectInRect({ l: Math.min(...xs), r: Math.max(...xs), b: Math.min(...ys), t: Math.max(...ys) }, b.add);
     return;
   }
+  if (S.rt && e.pointerId === S.rt.id) {
+    const r = S.rt; S.rt = null;
+    const g = r.ang * 180 / Math.PI;
+    if (Math.abs(g) > 0.05) { try { rotateSelection(g, r.c); } catch (err) { setStatus(err.message, 'err'); drawOverlay(); } }
+    else { drawOverlay(); setStatus('Giro annullato: la selezione è rimasta com’era.'); }
+    return;
+  }
   if (S.rz && e.pointerId === S.rz.id) {
     const r = S.rz; S.rz = null; const [sx, sy] = rzScale(e, r);
     try { resizeSelection(sx, sy, r.ax, r.ay); } catch (err) { setStatus(err.message, 'err'); }
@@ -1135,7 +1183,7 @@ ov.addEventListener('pointerup', (e) => {
   const p0 = dev2page(d.x0, d.y0), p1 = dev2page(dx, dy);
   try { moveSelection(p1[0] - p0[0], p1[1] - p0[1], false); } catch (err) { setStatus(err.message, 'err'); }
 });
-ov.addEventListener('pointercancel', () => { if (S.band) { S.band = null; drawOverlay(); } if (S.rz) { S.rz = null; drawOverlay(); } if (S.drag) { S.drag = null; drawOverlay(); } });
+ov.addEventListener('pointercancel', () => { if (S.rt) { S.rt = null; drawOverlay(); } if (S.band) { S.band = null; drawOverlay(); } if (S.rz) { S.rz = null; drawOverlay(); } if (S.drag) { S.drag = null; drawOverlay(); } });
 
 /* ---------- tastiera ---------- */
 document.addEventListener('keydown', (e) => {
@@ -1146,7 +1194,7 @@ document.addEventListener('keydown', (e) => {
   try {
     if (!/^Arrow(Left|Right|Up|Down)$/.test(k)) flushNudge();
     if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
-    if (k === 'Escape') { if (S.band) { S.band = null; drawOverlay(); return; } if (S.pending) { S.pending = null; ov.style.cursor = 'crosshair'; setStatus('Aggiunta annullata.'); return; } S.sel = []; drawOverlay(); return; }
+    if (k === 'Escape') { if (S.rt) { S.rt = null; drawOverlay(); setStatus('Giro annullato.'); return; } if (S.band) { S.band = null; drawOverlay(); return; } if (S.pending) { S.pending = null; ov.style.cursor = 'crosshair'; setStatus('Aggiunta annullata.'); return; } S.sel = []; drawOverlay(); return; }
     if (!S.sel.length) return;
     if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); deleteSelection(); return; }
     if (k === 'PageUp' || k === 'PageDown') { e.preventDefault(); if (!e.repeat) reorderSelection(k === 'PageUp' ? (e.shiftKey ? 'top' : 'up') : (e.shiftKey ? 'bottom' : 'down')); return; }   // tenendo premuto si rifarebbe tutto il PDF a ogni ripetizione
@@ -1482,7 +1530,7 @@ $('photoOk').addEventListener('click', async () => {
 
 window.__S = S; window.__test = { syncContent, saveDoc, wordGroup, selectInRect, selectAtPoint, textMetrics, renderRegion, renderDirty, undo, moveSelection, rotateSelection, reorderSelection, drawOverlay, openTextEdit, applyTextEdit, placePending, placeText, drawTextOnPage, readImage, resizeSelection, handleAt, handlePos, hitAll, hitObject, readObjects, controlGroup, isControlCircle, planPhoto, parseJpeg, mul, EXIF_M, page2dev, dev2page, get E() { return E; } };   // per i collaudi automatici
 </script>
-<script>window.VERSIONE="58";</script>
+<script>window.VERSIONE="59";</script>
 <script src="versione.js"></script>
 </body>
 </html>
