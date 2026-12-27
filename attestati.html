@@ -535,7 +535,16 @@ if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.se
 try{ const lastProj=localStorage.getItem('oservice-current-project'); if(lastProj) setCurrentProjectLabel(lastProj); }catch(_){}
 // ===== PROGETTI (IndexedDB) =====
 function idb(){return new Promise((res,rej)=>{const r=indexedDB.open('oservice-attestati-db',1);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('projects'))r.result.createObjectStore('projects',{keyPath:'name'});};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});}
-function idbTx(mode,fn){return idb().then(db=>new Promise((res,rej)=>{const tx=db.transaction('projects',mode);const st=tx.objectStore('projects');const rq=fn(st);tx.oncomplete=()=>res(rq&&rq.result);tx.onerror=()=>rej(tx.error);}));}
+// tx.onabort serviva: senza, una transazione annullata (memoria piena, archivio chiuso da
+// un'altra scheda) non finiva ne' bene ne' male e la promessa restava appesa per sempre —
+// il salvataggio del progetto si piantava senza un messaggio e senza salvare niente.
+function idbTx(mode,fn){return idb().then(db=>new Promise((res,rej)=>{
+  const tx=db.transaction('projects',mode);const st=tx.objectStore('projects');
+  let rq;try{rq=fn(st);}catch(e){rej(e);return;}
+  tx.oncomplete=()=>res(rq&&rq.result);
+  tx.onerror=()=>rej(tx.error||new Error('archivio non raggiungibile'));
+  tx.onabort=()=>rej(tx.error||new Error('salvataggio interrotto: forse la memoria del browser e\u2019 piena'));
+}));}
 const idbPut=rec=>idbTx('readwrite',st=>st.put(rec));
 const idbGet=name=>idbTx('readonly',st=>st.get(name));
 const idbAll=()=>idbTx('readonly',st=>st.getAll());
@@ -762,6 +771,6 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     <div class="modal-note">Tutto (campi, testi, font, loghi, base) resta salvato dentro l'app, anche se cancelli i file dal computer.</div>
   </div>
 </div>
-<script>window.VERSIONE="73";</script>
+<script>window.VERSIONE="74";</script>
 <script src="versione.js"></script>
 </body></html>
