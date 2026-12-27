@@ -1,6 +1,6 @@
 // La versione e' la stessa che si legge in Home ("Versione NN"): un numero
 // solo, usato per il nome della cache e per l'aggiornamento automatico.
-const VERSIONE='82';
+const VERSIONE='83';
 const CACHE='oservice-suite-v'+VERSIONE;
 // I motori pesanti stanno in una cache A PARTE che NON cambia nome a ogni pubblicazione.
 // Prima finivano nella cache versionata: ogni aggiornamento della Suite (anche di una virgola

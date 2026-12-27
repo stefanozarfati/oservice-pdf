@@ -133,7 +133,12 @@ function posterUnit(it,out,O,orientation){
   const cand=[];for(const[SW,SH]of oris){const stepW=SW-O,stepH=SH-O;const cols=Math.max(1,Math.ceil((it.w-O)/stepW)),rows=Math.max(1,Math.ceil((it.h-O)/stepH));cand.push({SW,SH,stepW,stepH,cols,rows,n:cols*rows});}
   cand.sort((a,b)=>a.n-b.n);return{idx:it.idx,w:it.w,h:it.h,...cand[0]};
 }
-function computePoster(items,out,O,orientation){return{kind:'poster',units:items.map(it=>posterUnit(it,out,O,orientation))};}
+function computePoster(items,out,O,orientation){
+  // La sovrapposizione non puo' mangiarsi il foglio: con O >= lato il passo diventa zero o
+  // negativo, il conto dei tasselli viene infinito e il browser si pianta sul disegno.
+  const limite=0.9*Math.min(out.S,out.L);
+  if(O>=limite)return{error:'Sovrapposizione troppo grande per questo foglio: tienila sotto i '+Math.floor(limite/MM(1))+' mm.'};
+  return{kind:'poster',units:items.map(it=>posterUnit(it,out,O,orientation))};}
 // ---- RIPETI ×N ----
 function computeNup(items,out,orientation,N,M){M=M||0;
   const P=[out.S,out.L],Lr=[out.L,out.S];
@@ -252,7 +257,9 @@ function fmtLabel(f){
   return f.an==null?`<span class="fmt na">${(f.w/2.83465).toFixed(0)}×${(f.h/2.83465).toFixed(0)}</span>`:`<span class="fmt">A${f.an}${f.w<f.h?' ↕':' ↔'}</span>`;}
 function renderFiles(){const c=$('#files');c.innerHTML='';FILES.forEach((it,i)=>{const d=document.createElement('div');d.className='frow';d.innerHTML=`${fmtLabel(it)}<span class="nm">${it.name}</span><button title="rimuovi">✕</button>`;d.querySelector('button').onclick=()=>{FILES.splice(i,1);autoMode();renderFiles();refresh();};c.appendChild(d);});$('#gen').disabled=FILES.length===0;}
 function compute(){const out=getOut(),items=itemsWithIdx();if(MODE==='poster')return computePoster(items,out,MM(+$('#overlap').value||0),orient);if(MODE==='grid')return computeGrid(items,out,orient);if(MODE==='nup')return computeNup(items,out,orient,Math.max(2,Math.min(64,Math.round(+$('#nup').value||4))),MM(Math.max(0,+$('#nupm').value||0)));return computeAuto(items,out.an,orient);}
-function refresh(){const s=$('#summary');if(!FILES.length){s.classList.add('hidden');return;}s.classList.remove('hidden');
+function scollegaScarica(){ const d=$('#dl'); if(d&&d.dataset.pronto){ d.disabled=true; d.onclick=null; delete d.dataset.pronto; } }
+function refresh(){ scollegaScarica();            // cambiando file o impostazioni, il PDF di prima non e' piu' quello giusto: niente scorciatoia per scaricarlo
+  const s=$('#summary');if(!FILES.length){s.classList.add('hidden');return;}s.classList.remove('hidden');
   const out=getOut(),items=itemsWithIdx();
   const tooBig=items.some(it=>!fitsSheet(it.w,it.h,out));
   if(MODE!=='poster'&&MODE!=='nup'&&tooBig){s.classList.add('warn');s.innerHTML='⚠ Un file è più grande del foglio di uscita: usa la modalità <b>Poster</b> per spezzarlo.';$('#gen').disabled=true;return;}
@@ -282,12 +289,12 @@ $('#gen').onclick=async()=>{
       for(const sh of desc.sheets)for(let cp=0;cp<copies;cp++){const page=out.addPage(sh.size);for(const p of sh.plan)placePage(page,embMap[p.idx],p.w,p.h,p.region,p.rot,ROTDIR);if(crop)drawCrop(page,sh.plan,sh.size);}
     }
     const bytes=await out.save();if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
-    $('#preview').innerHTML=`<iframe src="${url}#toolbar=1"></iframe>`;$('#dl').disabled=false;
+    $('#preview').innerHTML=`<iframe src="${url}#toolbar=1"></iframe>`;$('#dl').disabled=false;$('#dl').dataset.pronto='1';
     $('#dl').onclick=()=>{const a=document.createElement('a');a.href=url;a.download='impaginato.pdf';a.click();};
   }catch(e){alert('Errore: '+e.message);console.error(e);}
   finally{$('#gen').disabled=false;$('#gen').textContent='Genera PDF';}
 };
 if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{}));}
-</script><script>window.VERSIONE="82";</script>
+</script><script>window.VERSIONE="83";</script>
 <script src="versione.js"></script>
 </body></html>
