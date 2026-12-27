@@ -1224,10 +1224,27 @@ let eventData = null;
 let activeClassIdx = 0;
 const STORAGE_KEY = 'classifiche_project_v1';
 
+let spazioPienoDetto = false;
 function saveToStorage(){
   if (!eventData) return;
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(eventData));
   const el = document.getElementById('saveStatus');
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(eventData));
+  } catch (e) {
+    // Memoria del browser piena (succede con loghi pesanti): prima il salvataggio falliva in
+    // silenzio e il lavoro spariva alla prima ricarica, senza che nessuno se ne accorgesse.
+    el.textContent = '⚠ NON salvato: memoria del browser piena';
+    el.style.color = '#b42318';
+    if (!spazioPienoDetto) {
+      spazioPienoDetto = true;
+      alert('Attenzione: il browser non ha piu' + '\u2019' + ' spazio per salvare il lavoro in corso.\n\n'
+          + 'La classifica resta a schermo, ma NON verrebbe ritrovata ricaricando la pagina.\n'
+          + 'Salvala subito nell' + '\u2019' + 'archivio del cliente (pulsante «Salva in archivio»), '
+          + 'oppure esporta il PDF, e poi togli qualche logo pesante.');
+    }
+    return;
+  }
+  el.style.color = '';
   el.textContent = 'Salvato ' + new Date().toLocaleTimeString('it-IT');
 }
 function loadFromStorage(){
@@ -1544,7 +1561,8 @@ document.getElementById('brandLogoInput').addEventListener('change', async (e) =
   if (!file) return;
   brandLogoBytes = new Uint8Array(await file.arrayBuffer());
   brandLogoType = file.type === 'image/jpeg' ? 'jpg' : 'png';
-  localStorage.setItem(BRAND_LOGO_KEY, JSON.stringify({ data: bytesToBase64(brandLogoBytes), type: brandLogoType }));
+  try { localStorage.setItem(BRAND_LOGO_KEY, JSON.stringify({ data: bytesToBase64(brandLogoBytes), type: brandLogoType })); }
+  catch (e) { alert('Il logo e' + '\u2019' + ' troppo pesante per la memoria del browser: resta valido per questa sessione, ma alla prossima apertura andra' + '\u2019' + ' ricaricato. Conviene usarne uno piu' + '\u2019' + ' leggero (meno di 1 MB).'); }
   const preview = document.getElementById('brandLogoPreview');
   preview.src = URL.createObjectURL(file);
   preview.style.display = 'inline-block';
@@ -1968,7 +1986,7 @@ window.addEventListener('DOMContentLoaded', () => {
   }
 });
 </script>
-<script>window.VERSIONE="64";</script>
+<script>window.VERSIONE="65";</script>
 <script src="versione.js"></script>
 </body>
 </html>
