@@ -1532,6 +1532,16 @@ $('photoOk').addEventListener('click', async () => {
     }
     dlg.close();
     setStatus('Sostituisco la foto…');
+    // Prima si toglieva la vecchia foto e POI si provava a inserire la nuova: se l'inserimento
+    // falliva (JPEG in CMYK, PNG malformato) restava il buco, e l'oggetto era gia' distrutto.
+    // Adesso la nuova foto si prova prima, su un documento di scarto: se non si puo' inserire
+    // non si tocca niente.
+    try {
+      const scarto = await PDFLib.PDFDocument.create();
+      if (photo.kind === 'png') await scarto.embedPng(bytes); else await scarto.embedJpg(bytes);
+    } catch (e) {
+      throw new Error('questa foto non si riesce a inserire in un PDF' + (/cmyk/i.test(e.message || '') ? ' (è in CMYK)' : '') + '. La foto di prima non è stata toccata. Riprova salvandola come JPEG normale (RGB) o PNG.');
+    }
     snapshot();
     if (!E.w.FPDFPage_RemoveObject(S.page, target.h)) throw new Error('Non riesco a togliere la vecchia foto.');
     E.w.FPDFPageObj_Destroy(target.h);
@@ -1540,12 +1550,17 @@ $('photoOk').addEventListener('click', async () => {
     await loadBytes(out, pageIdx);
     updateGlobalUI();
     setStatus('Foto sostituita' + (bytes !== photo.bytes ? ' (ridotta a 300 dpi)' : photo.converted ? ' (HEIC convertita in JPEG)' : photo.kind === 'png' ? ' (PNG senza perdita)' : ' senza ricomprimerla') + '. La nuova foto è in primo piano sulla pagina. Ctrl+Z per annullare.', 'ok');
-  } catch (err) { setStatus('Sostituzione non riuscita: ' + err.message, 'err'); if (dlg.open) dlg.close(); }
+  } catch (err) {
+    setStatus('Sostituzione non riuscita: ' + err.message, 'err');
+    if (dlg.open) dlg.close();
+    try { if (S.page) { syncContent(); S.sel = []; S.lastHit = null; refreshObjects(); renderView(); } } catch (_) {}   // l'elenco non deve restare con dentro un oggetto gia' distrutto
+    $('photoOk').disabled = false;
+  }
 });
 
 window.__S = S; window.__test = { syncContent, saveDoc, wordGroup, selectInRect, selectAtPoint, textMetrics, renderRegion, renderDirty, undo, moveSelection, rotateSelection, reorderSelection, drawOverlay, openTextEdit, applyTextEdit, placePending, placeText, drawTextOnPage, readImage, resizeSelection, handleAt, handlePos, hitAll, hitObject, readObjects, controlGroup, isControlCircle, planPhoto, parseJpeg, mul, EXIF_M, page2dev, dev2page, get E() { return E; } };   // per i collaudi automatici
 </script>
-<script>window.VERSIONE="74";</script>
+<script>window.VERSIONE="75";</script>
 <script src="versione.js"></script>
 </body>
 </html>
