@@ -269,12 +269,17 @@ function secondsToClock(sec){
 }
 function clockToSeconds(str){
   if (!str) return null;
-  const parts = str.trim().split(':').map(p=>parseInt(p,10));
+  // Si accettano mm:ss e h:mm:ss; punto e virgola valgono come i due punti ("15.30" = 15:30),
+  // perche' sulla tastiera sono piu' a portata di mano e scriverli e' naturale.
+  // Prima bastava che parseInt trovasse una cifra: "15.30" diventava 15 SECONDI senza un avviso,
+  // e quell'atleta finiva primo in classifica.
+  const s = String(str).trim().replace(/[.,]/g, ':');
+  if (!/^\d{1,3}(:\d{1,2}){0,2}$/.test(s)) return null;
+  const parts = s.split(':').map(p=>parseInt(p,10));
   if (parts.some(isNaN)) return null;
-  if (parts.length===3) return parts[0]*3600+parts[1]*60+parts[2];
-  if (parts.length===2) return parts[0]*60+parts[1];
-  if (parts.length===1) return parts[0];
-  return null;
+  if (parts.length===3) return (parts[1]>59||parts[2]>59) ? null : parts[0]*3600+parts[1]*60+parts[2];
+  if (parts.length===2) return (parts[1]>59) ? null : parts[0]*60+parts[1];
+  return parts[0];                                    // un numero solo = secondi, come prima
 }
 let _uid = 0;
 function uid(){ return 'r'+(++_uid); }
@@ -401,13 +406,32 @@ function recomputeClass(cls, scoreMode){
   const auto = ok.filter(r=>r.manualPosition===null).sort(scoreMode ? (a,b)=>(netScore(b)-netScore(a)) || byTime(a,b) : byTime);
   const total = manual.length + auto.length;
   const finalOrder = new Array(total).fill(null);
-  manual.forEach(r=>{ const idx = Math.min(Math.max(r.manualPosition-1,0), total-1); finalOrder[idx]=r; });
+  // Due atleti con la STESSA posizione scritta a mano capita di continuo mentre si riordina
+  // (per scambiare il 2 con il 3 si passa per forza da due "3"). Il secondo va nel primo posto
+  // libero subito sotto, non sopra il primo: scriverci sopra lasciava un buco nella classifica,
+  // il buco mandava in errore tutta la pagina, e lo stato rotto finiva anche in memoria —
+  // ricaricando non si apriva piu' niente. Verificato il 27/12/2026.
+  manual.forEach(r=>{
+    let idx = Math.min(Math.max(r.manualPosition-1,0), total-1);
+    while(idx<total && finalOrder[idx]) idx++;
+    if(idx>=total) idx = finalOrder.indexOf(null);
+    if(idx>=0) finalOrder[idx]=r;
+  });
   let ai=0;
-  for(let i=0;i<total;i++){ if(finalOrder[i]===null) finalOrder[i]=auto[ai++]; }
-  const leaderTime = finalOrder.length ? finalOrder[0].timeSec : null;
+  for(let i=0;i<total;i++){ if(finalOrder[i]===null && ai<auto.length) finalOrder[i]=auto[ai++]; }
+  const ordinati = finalOrder.filter(Boolean);        // cintura di sicurezza: nella classifica non entra mai un buco
+  const leaderTime = ordinati.length ? ordinati[0].timeSec : null;
+  // Ex aequo: stesso tempo (in score: stessi punti netti e stesso tempo) = stessa posizione, e la
+  // posizione dopo salta. Non vale per chi ha una posizione fissata a mano: quella e' una scelta.
+  const chiaveMerito = (r) => scoreMode ? netScore(r)+'/'+(r.timeSec??'') : String(r.timeSec??'');
   // In score il distacco dal tempo del primo non ha significato (e puo' risultare negativo): resta 0 e non viene mostrato.
-  finalOrder.forEach((r,i)=>{ r.computedPosition=i+1; r.timeBehindSec=(!scoreMode && leaderTime!==null && r.timeSec!==null)?(r.timeSec-leaderTime):0; });
-  cls.results = [...finalOrder, ...others];
+  ordinati.forEach((r,i)=>{
+    const prec = ordinati[i-1];
+    const exAequo = prec && r.manualPosition===null && prec.manualPosition===null && r.timeSec!==null && chiaveMerito(r)===chiaveMerito(prec);
+    r.computedPosition = exAequo ? prec.computedPosition : i+1;
+    r.timeBehindSec=(!scoreMode && leaderTime!==null && r.timeSec!==null)?(r.timeSec-leaderTime):0;
+  });
+  cls.results = [...ordinati, ...others];
 }
 
 // Genera il PDF della classifica. Isomorfo: riceve l'oggetto PDFLib (dal pacchetto npm in Node,
@@ -1864,7 +1888,7 @@ window.addEventListener('DOMContentLoaded', () => {
   }
 });
 </script>
-<script>window.VERSIONE="60";</script>
+<script>window.VERSIONE="61";</script>
 <script src="versione.js"></script>
 </body>
 </html>
