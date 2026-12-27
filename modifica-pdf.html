@@ -112,6 +112,7 @@ footer{max-width:760px;margin:26px auto 50px;padding:0 16px;font-family:var(--mo
     <div class="grp">
       <button class="btn on" id="btnWord" title="Un clic su una lettera prende tutta la parola">Parola intera</button>
       <button class="btn" id="btnBox" title="Trascina un riquadro per prendere tutto quello che ci sta dentro">Riquadro</button>
+      <button class="btn" id="btnCtl" title="Sulle mappe: un clic su un cerchio del percorso prende tutto il controllo (cerchio, numero e alone)">Controllo</button>
     </div>
     <div class="grp">
       <button class="btn danger" id="btnDel" disabled>Elimina</button>
@@ -662,8 +663,18 @@ function touchObjects(list) {
 function ensureCircles() {                               // calcolo pesante: solo quando serve davvero
   if (S.circles) return S.circles;
   const cand = S.objs.filter(isControlCircle);
-  // un cerchio è un "controllo" solo se ha al centro un puntino (o un cerchio concentrico) dello stesso colore: scarta i simboli di mappa tondi
-  S.circles = cand.filter((c) => { const D = Math.max(c.w, c.hh); return S.objs.some((o) => o !== c && o.type === OBJ.PATH && similar(o.main, c.main) && Math.hypot(o.cx - c.cx, o.cy - c.cy) < 0.1 * D && (o.w < 0.3 * D || cand.includes(o))); });
+  // Un cerchio e' un "controllo" se ha al centro un puntino o un cerchio concentrico dello
+  // stesso colore (partenza, arrivo), OPPURE se accanto ha il suo NUMERO scritto dello stesso
+  // colore: e' cosi' che li disegna Purple Pen (cerchio magenta, numero magenta, nessun
+  // puntino) e col solo controllo del puntino non ne veniva riconosciuto nemmeno uno.
+  // I simboli tondi della mappa (puntini di vegetazione, massi) restano fuori: sono piccoli
+  // e non hanno accanto un testo del loro colore.
+  S.circles = cand.filter((c) => {
+    const D = Math.max(c.w, c.hh);
+    if (D < 10) return false;                        // meno di 3,5 mm: e' un simbolo della mappa, non un controllo
+    if (S.objs.some((o) => o !== c && o.type === OBJ.PATH && similar(o.main, c.main) && Math.hypot(o.cx - c.cx, o.cy - c.cy) < 0.1 * D && (o.w < 0.3 * D || cand.includes(o)))) return true;
+    return S.objs.some((o) => o !== c && o.type === OBJ.TEXT && similar(o.main, c.main) && Math.hypot(o.cx - c.cx, o.cy - c.cy) < 1.6 * D);
+  });
   return S.circles;
 }
 function ensureControlMap() {
@@ -1228,10 +1239,22 @@ $('dimH').addEventListener('change', () => applyDim('h'));
 function syncToggles() {
   $('btnWord').classList.toggle('on', S.word);
   $('btnBox').classList.toggle('on', S.box);
+  $('btnCtl').classList.toggle('on', S.mode === 'ctl');
+  $('btnWord').disabled = S.mode === 'ctl';          // in Controllo la parola intera non c'entra
   ov.style.cursor = S.box ? 'crosshair' : (S.sel.length ? 'move' : 'crosshair');
 }
 try { const v = localStorage.getItem('modpdf-parola'); if (v !== null) S.word = v === '1'; } catch (_) {}
 $('btnWord').addEventListener('click', () => { S.word = !S.word; try { localStorage.setItem('modpdf-parola', S.word ? '1' : '0'); } catch (_) {} syncToggles(); setStatus(S.word ? 'Parola intera accesa: un clic su una lettera prende tutta la parola.' : 'Parola intera spenta: si prende una lettera (o un oggetto) alla volta.'); });
+// Modalita' Controllo: tutto il meccanismo c'era gia' (riconosce i cerchi del percorso e li
+// raggruppa con il numero e l'alone bianco), ma il pulsante per accenderla non e' mai esistito —
+// il messaggio di benvenuto diceva «scegli "Controllo"» indicando una cosa che non c'era.
+$('btnCtl').addEventListener('click', () => {
+  S.mode = S.mode === 'ctl' ? 'obj' : 'ctl';
+  S.lastHit = null; syncToggles();
+  setStatus(S.mode === 'ctl'
+    ? 'Controllo acceso: un clic su un cerchio del percorso prende tutto il controllo insieme (cerchio, numero e alone bianco). Funziona sulle mappe tracciate.'
+    : 'Controllo spento: si torna a prendere un oggetto alla volta.');
+});
 $('btnBox').addEventListener('click', () => { S.box = !S.box; syncToggles(); setStatus(S.box ? 'Riquadro acceso: trascina sulla pagina per prendere tutto quello che sta dentro al riquadro.' : 'Riquadro spento: torna il trascinamento normale (Maiusc+trascina fa comunque il riquadro).'); });
 syncToggles();
 $('btnDel').addEventListener('click', () => { try { flushNudge(); deleteSelection(); } catch (err) { setStatus(err.message, 'err'); } });
@@ -1560,7 +1583,7 @@ $('photoOk').addEventListener('click', async () => {
 
 window.__S = S; window.__test = { syncContent, saveDoc, wordGroup, selectInRect, selectAtPoint, textMetrics, renderRegion, renderDirty, undo, moveSelection, rotateSelection, reorderSelection, drawOverlay, openTextEdit, applyTextEdit, placePending, placeText, drawTextOnPage, readImage, resizeSelection, handleAt, handlePos, hitAll, hitObject, readObjects, controlGroup, isControlCircle, planPhoto, parseJpeg, mul, EXIF_M, page2dev, dev2page, get E() { return E; } };   // per i collaudi automatici
 </script>
-<script>window.VERSIONE="76";</script>
+<script>window.VERSIONE="77";</script>
 <script src="versione.js"></script>
 </body>
 </html>
