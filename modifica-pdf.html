@@ -58,6 +58,8 @@ header h1{font-size:19px;font-weight:700;margin:0}
 .pad .c{grid-column:2;grid-row:2;display:grid;place-items:center;font-size:11px;color:var(--muted)}
 .step{display:flex;align-items:center;gap:6px;font-size:12.5px}
 .step input{width:70px;border:1.5px solid var(--line);border-radius:8px;padding:5px 8px;font-family:var(--mono);font-size:13px}
+.quattro{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.quattro .btn{padding:7px 4px;font-size:12.5px}
 .help{font-size:12px;color:var(--muted)}
 .help kbd{font-family:var(--mono);background:#f1f3f6;border:1px solid var(--line);border-radius:4px;padding:0 5px}
 @media(max-width:820px){.work{flex-direction:column;height:auto}.viewer{height:62vh;width:100%}.side{width:100%;height:auto;border-left:0;border-top:1px solid var(--line)}.toolbar{top:56px}}
@@ -89,7 +91,7 @@ footer{max-width:760px;margin:26px auto 50px;padding:0 16px;font-family:var(--mo
     <p>oppure tocca per sceglierlo dal dispositivo</p>
     <input type="file" id="fileInput" accept="application/pdf" hidden>
   </div>
-  <div class="kept"><b>Sposta, ridimensiona, elimina, sostituisci foto, aggiungi foto e testi</b>. Si possono prendere più oggetti insieme con un riquadro, e un clic su una lettera prende tutta la parola.</div>
+  <div class="kept"><b>Sposta, ruota, ridimensiona, cambia il livello, elimina, sostituisci foto, aggiungi foto e testi</b>. Si possono prendere più oggetti insieme con un riquadro, e un clic su una lettera prende tutta la parola.</div>
 </div>
 
 <div id="editor" hidden>
@@ -139,6 +141,25 @@ footer{max-width:760px;margin:26px auto 50px;padding:0 16px;font-family:var(--mo
         <label class="step" style="margin-top:8px"><input type="checkbox" id="dimLock" checked style="width:auto"> Mantieni le proporzioni</label>
         <small>Oppure trascina le maniglie sulla selezione: angolo = proporzionale, <kbd>Maiusc</kbd> = libero.</small>
       </div>
+      <h3>Rotazione</h3>
+      <div class="box">
+        <div class="step" style="justify-content:center;gap:8px">
+          <button class="btn" id="rotL" disabled title="Ruota in senso antiorario">&#8634; antiorario</button>
+          <button class="btn" id="rotR" disabled title="Ruota in senso orario">orario &#8635;</button>
+        </div>
+        <div class="step" style="margin-top:8px"><label for="rotDeg">Angolo</label><input id="rotDeg" type="number" min="0.1" max="360" step="5" value="90"><span>gradi</span></div>
+        <small>Gira attorno al centro della selezione. Il riquadro tratteggiato resta dritto: segna l&rsquo;ingombro, non l&rsquo;inclinazione.</small>
+      </div>
+      <h3>Livello (chi copre chi)</h3>
+      <div class="box">
+        <div class="quattro">
+          <button class="btn" id="lvUp" disabled title="Scavalca il primo oggetto davanti che si sovrappone">Porta avanti</button>
+          <button class="btn" id="lvDown" disabled title="Passa dietro al primo oggetto che si sovrappone">Porta indietro</button>
+          <button class="btn" id="lvTop" disabled title="Davanti a tutto">In primo piano</button>
+          <button class="btn" id="lvBottom" disabled title="Dietro a tutto">In fondo</button>
+        </div>
+        <small id="lvPos">Chi sta pi&ugrave; avanti copre chi sta dietro.</small>
+      </div>
       <h3>Sposta con precisione</h3>
       <div class="box">
         <div class="pad">
@@ -154,6 +175,8 @@ footer{max-width:760px;margin:26px auto 50px;padding:0 16px;font-family:var(--mo
         Clic su una parte della pagina per sceglierla; trascinala per spostarla. Un secondo clic nello stesso punto sceglie l'oggetto sotto.<br><br>
         <b>Più oggetti insieme</b>: <kbd>Maiusc</kbd>+clic aggiunge o toglie un oggetto; <kbd>Maiusc</kbd>+trascina (oppure il pulsante <b>Riquadro</b>) prende tutto quello che sta <i>tutto dentro</i> al riquadro.<br><br>
         <b>Parola intera</b> acceso: clic su una lettera prende tutta la parola. Spegnilo per lavorare lettera per lettera.<br><br>
+        <b>Ruotare</b>: scrivi l'angolo e premi uno dei due versi. Per girare di poco scrivi 1 o 5 gradi.<br><br>
+        <b>Livelli</b>: <b>Porta avanti</b> scavalca il primo oggetto che copre la selezione, <b>Porta indietro</b> ci passa dietro; <b>In primo piano</b> e <b>In fondo</b> vanno fino in cima o fino in fondo. Con la tastiera: <kbd>Pag&uarr;</kbd> avanti e <kbd>Pag&darr;</kbd> indietro (tenendo <kbd>Maiusc</kbd> vanno fino in cima o fino in fondo).<br><br>
         <kbd>Canc</kbd> elimina, <kbd>Ctrl</kbd>+<kbd>Z</kbd> annulla, <kbd>Esc</kbd> deseleziona.
       </div>
     </aside>
@@ -585,7 +608,7 @@ async function resampleImage(bytes, kind, targetW) {
 /* ============================================================
    STATO E INTERFACCIA
    ============================================================ */
-const S = { doc: null, page: null, contentDirty: false, tpage: null, pageIndex: 0, pageCount: 0, pw: 0, ph: 0, objs: [], circles: null, controlOf: null, sel: [], mode: 'obj', zoom: 1, view: null, undo: [], fileName: 'documento', drag: null, band: null, lastNudge: 0, dirty: false, lastHit: null, rz: null, pending: null, word: true, box: false };
+const S = { doc: null, page: null, contentDirty: false, tpage: null, pageIndex: 0, pageCount: 0, pw: 0, ph: 0, objs: [], circles: null, controlOf: null, sel: [], mode: 'obj', zoom: 1, view: null, undo: [], fileName: 'documento', drag: null, band: null, lastNudge: 0, dirty: false, lastHit: null, rz: null, pending: null, word: true, box: false, rot: null };
 const cv = $('cv'), ov = $('ov'), ctx = cv.getContext('2d'), octx = ov.getContext('2d');
 function setStatus(msg, kind) { const s = $('status'); s.textContent = msg || ''; s.className = 'status' + (kind ? ' ' + kind : ''); }
 const nf = (v, d = 1) => v.toFixed(d).replace('.', ',');
@@ -615,7 +638,7 @@ function openPage(idx, fit) {
   S.pageIndex = idx;
   S.page = E.w.FPDF_LoadPage(S.doc.doc, idx);
   S.pw = E.w.FPDF_GetPageWidthF(S.page); S.ph = E.w.FPDF_GetPageHeightF(S.page);
-  S.sel = [];
+  S.sel = []; S.rot = null;
   refreshObjects();
   $('pgInfo').textContent = (idx + 1) + ' / ' + S.pageCount;
   $('pgPrev').disabled = idx === 0; $('pgNext').disabled = idx >= S.pageCount - 1;
@@ -729,12 +752,16 @@ const HCUR = { lb: 'nesw-resize', rt: 'nesw-resize', lt: 'nwse-resize', rb: 'nws
 function updateSelUI() {
   const n = S.sel.length, box = $('selInfo');
   const has = n > 0;
-  ['btnDel', 'nUp', 'nDown', 'nLeft', 'nRight'].forEach((id) => { $(id).disabled = !has; });
+  ['btnDel', 'nUp', 'nDown', 'nLeft', 'nRight', 'rotL', 'rotR', 'lvUp', 'lvDown', 'lvTop', 'lvBottom'].forEach((id) => { $(id).disabled = !has; });
   $('btnPhoto').disabled = !(n === 1 && S.sel[0].type === OBJ.IMAGE);
   $('btnEditText').disabled = !(n >= 1 && S.sel.every((o) => o.type === OBJ.TEXT));
   $('dimW').disabled = $('dimH').disabled = !has;
   if (!has) { $('dimW').value = ''; $('dimH').value = ''; }
   else { const u0 = selUnion(); $('dimW').value = ((u0.r - u0.l) / MM).toFixed(2); $('dimH').value = ((u0.t - u0.b) / MM).toFixed(2); }
+  const lv = $('lvPos');
+  if (!has) lv.innerHTML = 'Chi sta pi&ugrave; avanti copre chi sta dietro.';
+  else if (n === 1) lv.textContent = 'Nella pila della pagina \u00e8 il n\u00b0 ' + (S.sel[0].i + 1) + ' di ' + S.objs.length + ': l\u2019ultimo \u00e8 quello pi\u00f9 avanti.';
+  else lv.textContent = n + ' oggetti insieme: si spostano tutti, mantenendo il loro ordine.';
   if (!has) { box.innerHTML = '<span class="big">Nessuna</span><small>Fai clic su un oggetto della pagina.</small>'; return; }
   const u = selUnion(), wmm = (u.r - u.l) / MM, hmm = (u.t - u.b) / MM;
   const names = { 1: 'testo', 2: 'tracciato', 3: 'immagine', 4: 'sfumatura', 5: 'gruppo' };
@@ -743,6 +770,10 @@ function updateSelUI() {
   if (n === 1 && S.sel[0].type === OBJ.IMAGE) {
     const ps = E.pixelSize(S.sel[0].h);
     if (ps) extra = '<small>' + ps.w + '×' + ps.h + ' px · circa ' + Math.round(ps.w / ((u.r - u.l) / 72)) + ' dpi</small>';
+  }
+  if (n === 1 && S.sel[0].type !== OBJ.IMAGE) {        // inclinazione scritta nella matrice dell'oggetto (quella data qui dentro, o già presente nel PDF).
+    const m = E.matrix(S.sel[0].h);                    // sulle foto non si legge: la matrice contiene anche il raddrizzamento EXIF, e una foto dritta risulterebbe girata di 90°
+    if (m) { const a = Math.atan2(m[1], m[0]) * 180 / Math.PI; if (Math.abs(a) >= 0.5) extra += '<small>inclinato di ' + nf(Math.abs(a), 1) + '° in senso ' + (a > 0 ? 'antiorario' : 'orario') + '</small>'; }
   }
   box.innerHTML = '<span class="big">' + title + '</span><small>' + nf(wmm) + ' × ' + nf(hmm) + ' mm · posizione ' + nf(u.l / MM) + ' ; ' + nf(u.b / MM) + ' mm (dal basso a sinistra)</small>' + extra;
 }
@@ -783,6 +814,7 @@ async function undo() {
       markContent();
       touchObjects(objs);
       S.sel = objs;
+      if (S.rot && S.rot.key === st.idxs.join(',')) S.rot.u = selUnion();   // perno della rotazione: resta quello, così annulla e rifai tornano al punto esatto
       renderDirty(objs.reduce((u, o) => dirtyUnion(u, o.b), before));
       S.dirty = true; updateGlobalUI(); setStatus('Annullato.', 'ok');
       return;
@@ -828,6 +860,89 @@ function resizeSelection(sx, sy, ax, ay) {            // scala la selezione risp
   const ix = 1 / sx, iy = 1 / sy;
   applyXform([sx, 0, 0, sy, ax * (1 - sx), ay * (1 - sy)], [ix, 0, 0, iy, ax * (1 - ix), ay * (1 - iy)], false);
 }
+/* ---------- rotazione ----------
+   Si gira attorno al centro della selezione, e il centro viene FISSATO al primo
+   giro: si tiene finché la selezione non viene spostata o ridimensionata.
+   Serve perché il rettangolo di ingombro di un oggetto ruotato non resta
+   centrato dov'era (basta pensare a una lettera o a una freccia): ricalcolare
+   il centro a ogni giro farebbe scivolare l'oggetto un po' per volta, e
+   "+15° cinque volte, poi -15° cinque volte" non tornerebbe al punto di prima. */
+function rotCenter() {
+  const u = selUnion(), key = S.sel.map((o) => o.i).join(',');
+  const stesso = S.rot && S.rot.key === key && ['l', 'b', 'r', 't'].every((k) => Math.abs(S.rot.u[k] - u[k]) < 1e-3);
+  if (!stesso) S.rot = { key, u, x: (u.l + u.r) / 2, y: (u.b + u.t) / 2 };
+  return S.rot;
+}
+function rotateSelection(deg) {                        // gradi positivi = antiorario (come si vede sullo schermo)
+  if (!S.sel.length || !isFinite(deg) || !deg) return;
+  flushNudge();
+  S.lastNudge = 0;                                     // la prossima freccia non si fonde con questo passo di annullamento
+  const c0 = rotCenter(), t = deg * Math.PI / 180, co = Math.cos(t), si = Math.sin(t);
+  // rotazione attorno a (x, y) in convenzione PDF: [cos, sin, -sin, cos, ...]; con -sin si ottiene il giro contrario, cioè l'annulla
+  const R = (sn) => [co, sn, -sn, co, c0.x - c0.x * co + c0.y * sn, c0.y - c0.x * sn - c0.y * co];
+  applyXform(R(si), R(-si), false);
+  S.rot.u = selUnion();                                // il centro resta quello di prima, l'ingombro no
+  setStatus('Ruotato di ' + nf(Math.abs(deg), 1) + '° in senso ' + (deg > 0 ? 'antiorario' : 'orario') + (S.sel.length > 1 ? ' (' + S.sel.length + ' oggetti insieme)' : '') + '. Ctrl+Z annulla.', 'ok');
+}
+
+/* ---------- livelli: chi copre chi ----------
+   L'ordine della lista degli oggetti È l'ordine di disegno: l'ultimo copre gli
+   altri. Si sposta solo la selezione (si toglie e si rimette all'indice
+   giusto): su una mappa da 8000 oggetti rifare tutta la lista sarebbe
+   inutilmente caro. "Avanti" e "indietro" scavalcano il primo oggetto che si
+   sovrappone davvero alla selezione, non il vicino di lista: su una mappa gli
+   oggetti sono migliaia e un passo per volta non porterebbe da nessuna parte.
+   Verificato sul motore: togliere e rimettere un oggetto cambia l'ordine anche
+   quando la pagina ha più flussi di contenuto separati. */
+function reorderSelection(dir) {
+  if (!S.sel.length) return;
+  flushNudge();
+  const sel = S.sel.slice().sort((a, b) => a.i - b.i);
+  const presi = new Set(sel.map((o) => o.i));
+  const altri = S.objs.filter((o) => !presi.has(o.i));
+  if (!altri.length) { setStatus('Sulla pagina non c\u2019è altro: niente da portare avanti o indietro.'); return; }
+  // si sovrappone a UNO degli oggetti presi (non al rettangolo che li contiene tutti:
+  // prendendo due cose agli angoli opposti quel rettangolo è mezza pagina)
+  const tocca = (o) => isVisible(o) && sel.some((q) => o.b.l < q.b.r && o.b.r > q.b.l && o.b.b < q.b.t && o.b.t > q.b.b);
+  let base;
+  if (dir === 'top') base = altri.length;
+  else if (dir === 'bottom') base = 0;
+  else if (dir === 'up') {
+    const sopra = altri.find((o) => o.i > sel[0].i && tocca(o));           // anche in mezzo a una selezione sparsa
+    if (!sopra) { setStatus('Davanti alla selezione non c\u2019è nessun oggetto che la copre: qui è già in cima.'); return; }
+    base = altri.filter((o) => o.i <= sopra.i).length;          // subito dopo di lui
+  } else {
+    const sotto = altri.filter((o) => o.i < sel[sel.length - 1].i && tocca(o)).pop();
+    if (!sotto) { setStatus('Dietro la selezione non c\u2019è nessun oggetto che la tocca: qui è già in fondo.'); return; }
+    base = altri.filter((o) => o.i < sotto.i).length;           // subito prima di lui
+  }
+  const voluto = altri.slice(0, base).concat(sel, altri.slice(base));
+  if (voluto.every((o, k) => o === S.objs[k])) { setStatus('La selezione è già in quella posizione: niente da cambiare.'); return; }
+  snapshot();
+  let falliti = 0;
+  const fuori = new Set();                                        // tolti dalla pagina: finché sono qui dentro la pagina non li possiede più
+  try {
+    for (let k = sel.length - 1; k >= 0; k--) { if (!E.w.FPDFPage_RemoveObject(S.page, sel[k].h)) throw new Error('Non riesco a togliere un oggetto dalla pila.'); fuori.add(sel[k]); }
+    for (let k = 0; k < sel.length; k++) {
+      if (!E.w.FPDFPage_InsertObjectAtIndex(S.page, sel[k].h, base + k)) { E.w.FPDFPage_InsertObject(S.page, sel[k].h); falliti++; }   // ripiego: in cima a tutto, così l'oggetto non va perso
+      fuori.delete(sel[k]);
+    }
+  } catch (err) {
+    for (const o of fuori) E.w.FPDFPage_InsertObject(S.page, o.h);  // rimetto in pagina quelli già tolti, altrimenti sparirebbero
+    E.w.FPDFPage_GenerateContent(S.page); S.contentDirty = false; S.sel = []; S.lastHit = null; refreshObjects(); renderView(); throw err;
+  }
+  E.w.FPDFPage_GenerateContent(S.page); S.contentDirty = false;
+  const mani = new Set(sel.map((o) => o.h));
+  refreshObjects();
+  S.sel = S.objs.filter((o) => mani.has(o.h));
+  S.lastHit = null;                                              // la pila è cambiata: il "clic di nuovo per prendere quello sotto" riparte da capo
+  renderView();
+  const quanti = sel.length > 1 ? ' (' + sel.length + ' oggetti insieme)' : '';
+  if (falliti) { setStatus('Ordine cambiato solo in parte: ' + falliti + (falliti === 1 ? ' oggetto è finito' : ' oggetti sono finiti') + ' davanti a tutto. Ctrl+Z annulla.', 'err'); return; }
+  const detto = { top: 'Portato in primo piano, davanti a tutto', bottom: 'Portato in fondo, dietro a tutto', up: 'Portato avanti di un livello', down: 'Portato indietro di un livello' }[dir];
+  setStatus(detto + quanti + '. Ctrl+Z annulla.', 'ok');
+}
+
 function deleteSelection() {
   if (!S.sel.length) return;
   snapshot();
@@ -1024,7 +1139,7 @@ ov.addEventListener('pointercancel', () => { if (S.band) { S.band = null; drawOv
 
 /* ---------- tastiera ---------- */
 document.addEventListener('keydown', (e) => {
-  if (!S.doc || $('photoDlg').open) return;
+  if (!S.doc || $('photoDlg').open || $('textDlg').open) return;
   const tag = (e.target.tagName || '').toLowerCase();
   if (tag === 'input' || tag === 'textarea') return;
   const k = e.key;
@@ -1034,11 +1149,18 @@ document.addEventListener('keydown', (e) => {
     if (k === 'Escape') { if (S.band) { S.band = null; drawOverlay(); return; } if (S.pending) { S.pending = null; ov.style.cursor = 'crosshair'; setStatus('Aggiunta annullata.'); return; } S.sel = []; drawOverlay(); return; }
     if (!S.sel.length) return;
     if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); deleteSelection(); return; }
+    if (k === 'PageUp' || k === 'PageDown') { e.preventDefault(); if (!e.repeat) reorderSelection(k === 'PageUp' ? (e.shiftKey ? 'top' : 'up') : (e.shiftKey ? 'bottom' : 'down')); return; }   // tenendo premuto si rifarebbe tutto il PDF a ogni ripetizione
     const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[k];
     if (dir) { e.preventDefault(); nudge(dir[0], dir[1], e.shiftKey, e.altKey); }
   } catch (err) { setStatus(err.message, 'err'); }
 });
 [['nUp', 0, 1], ['nDown', 0, -1], ['nLeft', -1, 0], ['nRight', 1, 0]].forEach(([id, x, y]) => $(id).addEventListener('click', (e) => { try { nudge(x, y, e.shiftKey, e.altKey); } catch (err) { setStatus(err.message, 'err'); } }));
+
+/* ---------- rotazione e livelli: pulsanti ---------- */
+const rotStep = () => Math.max(0.1, Math.min(360, parseFloat($('rotDeg').value) || 90));
+$('rotL').addEventListener('click', () => { try { rotateSelection(rotStep()); } catch (err) { setStatus(err.message, 'err'); } });
+$('rotR').addEventListener('click', () => { try { rotateSelection(-rotStep()); } catch (err) { setStatus(err.message, 'err'); } });
+[['lvTop', 'top'], ['lvUp', 'up'], ['lvDown', 'down'], ['lvBottom', 'bottom']].forEach(([id, d]) => $(id).addEventListener('click', () => { try { reorderSelection(d); } catch (err) { setStatus(err.message, 'err'); refreshObjects(); renderView(); } }));
 
 /* ---------- dimensioni numeriche ---------- */
 function applyDim(which) {
@@ -1278,7 +1400,15 @@ async function openTextEdit() {
   const tp = E.w.FPDFText_LoadPage(S.page);                            // una volta sola per tutta la selezione
   let infos;
   try { infos = S.sel.map((o) => ({ o, ...E.textInfo(S.page, o.h, tp) })); } finally { if (tp) E.w.FPDFText_ClosePage(tp); }
-  if (infos.some((t) => !t.m || Math.abs(t.m[1]) > 0.02 * Math.hypot(t.m[0], t.m[1]) || Math.abs(t.m[2]) > 0.02 * Math.hypot(t.m[2], t.m[3]))) { setStatus('Questo testo è ruotato o inclinato: per ora non si può modificare (si può spostare, ridimensionare o eliminare).', 'err'); return; }
+  // Testo "dritto" = né inclinato né capovolto né specchiato. Il corpo può essere negativo
+  // (matrice girata + corpo negativo = testo che si legge dritto): si guarda la matrice già
+  // raddrizzata di quel segno, altrimenti quei testi verrebbero rifiutati per sbaglio.
+  const storto = (t) => {
+    if (!t.m) return true;
+    const sg = t.size < 0 ? -1 : 1, m = [t.m[0] * sg, t.m[1] * sg, t.m[2] * sg, t.m[3] * sg];
+    return Math.abs(m[1]) > 0.02 * Math.hypot(m[0], m[1]) || Math.abs(m[2]) > 0.02 * Math.hypot(m[2], m[3]) || m[0] <= 0 || m[3] <= 0;
+  };
+  if (infos.some(storto)) { setStatus('Questo testo è ruotato, capovolto o inclinato: per ora non si può modificare (si può spostare, ruotare, ridimensionare o eliminare).', 'err'); return; }
   const eff = (t) => Math.abs(t.size * Math.hypot(t.m[0], t.m[1]));   // il corpo può essere negativo nel PDF: va preso in valore assoluto
   // le lettere e i pezzi di una stessa riga si rimettono insieme; le righe vanno dall'alto al basso
   const righe = [];
@@ -1350,9 +1480,9 @@ $('photoOk').addEventListener('click', async () => {
   } catch (err) { setStatus('Sostituzione non riuscita: ' + err.message, 'err'); if (dlg.open) dlg.close(); }
 });
 
-window.__S = S; window.__test = { syncContent, saveDoc, wordGroup, selectInRect, selectAtPoint, textMetrics, renderRegion, renderDirty, undo, moveSelection, drawOverlay, openTextEdit, applyTextEdit, placePending, placeText, drawTextOnPage, readImage, resizeSelection, handleAt, handlePos, hitAll, hitObject, readObjects, controlGroup, isControlCircle, planPhoto, parseJpeg, mul, EXIF_M, page2dev, dev2page, get E() { return E; } };   // per i collaudi automatici
+window.__S = S; window.__test = { syncContent, saveDoc, wordGroup, selectInRect, selectAtPoint, textMetrics, renderRegion, renderDirty, undo, moveSelection, rotateSelection, reorderSelection, drawOverlay, openTextEdit, applyTextEdit, placePending, placeText, drawTextOnPage, readImage, resizeSelection, handleAt, handlePos, hitAll, hitObject, readObjects, controlGroup, isControlCircle, planPhoto, parseJpeg, mul, EXIF_M, page2dev, dev2page, get E() { return E; } };   // per i collaudi automatici
 </script>
-<script>window.VERSIONE="57";</script>
+<script>window.VERSIONE="58";</script>
 <script src="versione.js"></script>
 </body>
 </html>
