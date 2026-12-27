@@ -1,7 +1,14 @@
 // La versione e' la stessa che si legge in Home ("Versione NN"): un numero
 // solo, usato per il nome della cache e per l'aggiornamento automatico.
-const VERSIONE='66';
+const VERSIONE='67';
 const CACHE='oservice-suite-v'+VERSIONE;
+// I motori pesanti stanno in una cache A PARTE che NON cambia nome a ogni pubblicazione.
+// Prima finivano nella cache versionata: ogni aggiornamento della Suite (anche di una virgola
+// in un altro strumento) li cancellava, e chi arrivava in gara dopo un aggiornamento trovava
+// Comprimi PDF e Modifica PDF inservibili senza rete. Questo nome si cambia a mano SOLO quando
+// si sostituisce davvero uno di quei file.
+const MOTORI='oservice-motori-v1';
+const PESANTI=/\/(gs\/gs\.wasm|lib\/pdfium\/pdfium\.wasm|lib\/heic-to\.js)$/;
 const ASSETS=[
   './','./index.html','./attestati.html','./impaginatore.html','./comprimi.html','./classifiche.html','./retro-foto-orienteering.html','./modifica-pdf.html','./font.html','./volantini.html','./correggi-stampa.html','./manifest.json',
   './gs/gs.js',  // gs.wasm (~15MB) NON in precache: cache-first al primo uso
@@ -37,12 +44,13 @@ const ASSETS=[
   './fonts/sacramento/sacramento-400.ttf'
 ];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting()));});
-self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
+self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE&&k!==MOTORI).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
 self.addEventListener('message',e=>{ if(e.data==='aggiornati')self.skipWaiting(); });
 
 self.addEventListener('fetch',e=>{
   if(e.request.method!=='GET')return;
   const url=new URL(e.request.url);
+  if(url.origin!==self.location.origin)return;        // roba di altri siti o di estensioni: non ci mettiamo le mani
   // Questi due non si mettono MAI in cache: sono quelli che segnalano le novita'.
   if(url.pathname.indexOf('versione.json')>=0||url.pathname.indexOf('versione.js')>=0)return;
   const isHTML = e.request.mode==='navigate' || url.pathname.endsWith('.html') || url.pathname.endsWith('/') || url.pathname==='';
@@ -52,7 +60,10 @@ self.addEventListener('fetch',e=>{
       // cache:'no-cache' = chiede sempre al server se la pagina è cambiata, invece di usare la copia
       // tenuta dal browser per 10 minuti (GitHub Pages manda max-age=600)
       fetch(e.request,{cache:'no-cache'}).catch(()=>fetch(e.request)).then(resp=>{
-        if(resp.ok){const cp=resp.clone();caches.open(CACHE).then(c=>{try{c.put(e.request,cp);}catch(_){}});}
+        // Solo 200: una risposta parziale (206) o un errore del server non vanno messi in cache.
+        if(resp.status===200){const cp=resp.clone();caches.open(CACHE).then(c=>c.put(e.request,cp)).catch(()=>{});}
+        // Server che risponde male (500, 502, 503, portale wi-fi): meglio la copia buona in cache.
+        if(!resp.ok)return caches.match(e.request).then(r=>r||resp);
         return resp;
       }).catch(()=>caches.match(e.request).then(r=>r||caches.match('./index.html')))
     );
@@ -60,7 +71,7 @@ self.addEventListener('fetch',e=>{
     // cache-first per i file statici pesanti (tesseract, pdfjs, librerie, icone)
     e.respondWith(
       caches.match(e.request).then(r=>r||fetch(e.request).then(resp=>{
-        if(resp.ok){const cp=resp.clone();caches.open(CACHE).then(c=>{try{c.put(e.request,cp);}catch(_){}});}
+        if(resp.status===200){const cp=resp.clone();const dove=PESANTI.test(url.pathname)?MOTORI:CACHE;caches.open(dove).then(c=>c.put(e.request,cp)).catch(()=>{});}
         return resp;
       }).catch(()=>r))
     );
