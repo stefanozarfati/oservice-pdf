@@ -172,10 +172,10 @@ async function toPng(el){const cv=document.createElement('canvas');cv.width=el.n
 async function buildImgPDF(file,boxW,boxH){const doc=await PDFDocument.create();const img=file.imgMime==='image/jpeg'?await doc.embedJpg(file.imgBytes):await doc.embedPng(file.imgBytes);const page=doc.addPage([boxW,boxH]);const sc=Math.min(boxW/img.width,boxH/img.height),w=img.width*sc,h=img.height*sc;page.drawImage(img,{x:(boxW-w)/2,y:(boxH-h)/2,width:w,height:h});return await doc.save();}
 // Le annotazioni (es. cerchi/forme aggiunti con Anteprima) NON sono parte del contenuto della pagina:
 // embedPdf le scarterebbe. Qui le "appiattisco" nel contenuto (disegno del loro aspetto, posizionato sul loro riquadro).
-async function flattenAnnots(bytes){
+async function flattenAnnots(bytes, pg){
   try{
     const L=PDFLib,N=L.PDFName,doc=await PDFDocument.load(bytes,{updateMetadata:false});
-    const page=doc.getPage(0),annots=page.node.Annots();if(!annots||!annots.size())return bytes;
+    const page=doc.getPage(Math.min(pg||0,doc.getPageCount()-1)),annots=page.node.Annots();if(!annots||!annots.size())return bytes;
     const ctx=doc.context,num=x=>{x=ctx.lookup(x);return x&&x.asNumber?x.asNumber():(x&&typeof x.value==='function'?x.value():0);};
     const arr=a=>{a=ctx.lookup(a);return a&&a.size?Array.from({length:a.size()},(_,i)=>num(a.get(i))):null;};
     const ops=[];let k=0;
@@ -223,7 +223,13 @@ async function addFiles(list){
     const isImg=f.type.startsWith('image/')||/\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name);
     const buf=new Uint8Array(await f.arrayBuffer());
     if(f.type==='application/pdf'||/\.pdf$/i.test(f.name)){
-      try{const d=await PDFDocument.load(buf,{updateMetadata:false});const p=d.getPage(0);const w=p.getWidth(),h=p.getHeight();FILES.push({name:f.name,bytes:buf,w,h,an:aNum(w,h)});}catch(e){alert('PDF non valido: '+f.name);}
+      // Prima entrava solo la PRIMA pagina di ogni PDF, in silenzio: chi trascinava un file da
+      // 5 pagine ne vedeva impaginata una sola e le altre sparivano senza un avviso.
+      // Ora ogni pagina diventa un pezzo a se', e si puo' togliere dall'elenco quella che non serve.
+      try{const d=await PDFDocument.load(buf,{updateMetadata:false});const np=d.getPageCount();
+        for(let i=0;i<np;i++){const p=d.getPage(i);const w=p.getWidth(),h=p.getHeight();
+          FILES.push({name:f.name+(np>1?' \u2014 pag. '+(i+1)+'/'+np:''),bytes:buf,pg:i,w,h,an:aNum(w,h)});}
+      }catch(e){alert('PDF non valido: '+f.name);}
     }else if(isImg){
       try{const di=await loadImage(buf,f.type);let imgBytes=buf,imgMime=f.type;if(imgMime!=='image/png'&&imgMime!=='image/jpeg'){imgBytes=await toPng(di.el);imgMime='image/png';}FILES.push({name:f.name,isImage:true,imgBytes,imgMime,pxW:di.pxW,pxH:di.pxH});}catch(e){alert('Immagine non leggibile: '+f.name);}
     }else alert('Tipo non supportato: '+f.name);
@@ -269,10 +275,10 @@ $('#gen').onclick=async()=>{
     const copies=Math.max(1,Math.min(500,+$('#copies').value||1)),crop=$('#crop').checked,O=MM(+$('#overlap').value||0);
     const its=itemsWithIdx();
     if(desc.kind==='poster'){
-      const embs={};for(const u of desc.units){const f=FILES[u.idx];const bytes=f.isImage?await buildImgPDF(f,its[u.idx].w,its[u.idx].h):f.bytes;const[e]=await out.embedPdf(await flattenAnnots(bytes),[0]);embs[u.idx]={e,inW:e.width,inH:e.height};}
+      const embs={};for(const u of desc.units){const f=FILES[u.idx];const bytes=f.isImage?await buildImgPDF(f,its[u.idx].w,its[u.idx].h):f.bytes;const pg=f.isImage?0:(f.pg||0);const[e]=await out.embedPdf(await flattenAnnots(bytes,pg),[pg]);embs[u.idx]={e,inW:e.width,inH:e.height};}
       for(let cp=0;cp<copies;cp++)for(const u of desc.units){const{e,inW,inH}=embs[u.idx];for(let r=0;r<u.rows;r++)for(let c=0;c<u.cols;c++){const page=out.addPage([u.SW,u.SH]);page.drawPage(e,{x:-(c*u.stepW),y:u.SH+r*u.stepH-inH,width:inW,height:inH});if(crop)posterMarks(page,u,r,c,O);}}
     }else{
-      const embMap=[];for(let i=0;i<FILES.length;i++){let bytes=FILES[i].isImage?await buildImgPDF(FILES[i],its[i].w,its[i].h):FILES[i].bytes;const[e]=await out.embedPdf(await flattenAnnots(bytes),[0]);embMap[i]=e;}
+      const embMap=[];for(let i=0;i<FILES.length;i++){const f=FILES[i];let bytes=f.isImage?await buildImgPDF(f,its[i].w,its[i].h):f.bytes;const pg=f.isImage?0:(f.pg||0);const[e]=await out.embedPdf(await flattenAnnots(bytes,pg),[pg]);embMap[i]=e;}
       for(const sh of desc.sheets)for(let cp=0;cp<copies;cp++){const page=out.addPage(sh.size);for(const p of sh.plan)placePage(page,embMap[p.idx],p.w,p.h,p.region,p.rot,ROTDIR);if(crop)drawCrop(page,sh.plan,sh.size);}
     }
     const bytes=await out.save();if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
@@ -282,6 +288,6 @@ $('#gen').onclick=async()=>{
   finally{$('#gen').disabled=false;$('#gen').textContent='Genera PDF';}
 };
 if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{}));}
-</script><script>window.VERSIONE="65";</script>
+</script><script>window.VERSIONE="66";</script>
 <script src="versione.js"></script>
 </body></html>
