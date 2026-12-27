@@ -104,6 +104,7 @@ footer{max-width:760px;margin:26px auto 50px;padding:0 16px;font-family:var(--mo
   </div>
   <div class="kept">I <b>vettori restano vettoriali</b> e il testo resta selezionabile: si alleggeriscono solo immagini e font.</div>
 </div>
+<style>.download.off{opacity:.35;pointer-events:none}</style>
 <footer>Motore Ghostscript (AGPL) &middot; gira in locale &middot; primo avvio: scarica ~16 MB, poi in cache</footer>
 <script>
 const pdfjsLib = window.pdfjsLib;
@@ -251,7 +252,7 @@ async function preparaSorgente(bytes){
 }
 // ---- fine pulizia ritagli ----
 
-let srcBytes=null, srcName="documento.pdf", outUrl=null, createModule=null, dpi=150;
+let srcBytes=null, srcName="documento.pdf", outUrl=null, createModule=null, dpi=150, inCorso=false;
 const $=id=>document.getElementById(id);
 const drop=$("drop"),input=$("fileInput"),go=$("go"),status=$("status"),result=$("result");
 function fmt(b){const mb=b/1048576;return mb>=1?mb.toFixed(2)+" MB":(b/1024).toFixed(0)+" KB";}
@@ -272,11 +273,24 @@ drop.addEventListener("dragleave",()=>drop.classList.remove("drag"));
 drop.addEventListener("drop",e=>{e.preventDefault();drop.classList.remove("drag");if(e.dataTransfer.files[0])loadFile(e.dataTransfer.files[0]);});
 input.addEventListener("change",()=>{if(input.files[0])loadFile(input.files[0]);});
 
+function azzeraRisultato(){
+  // Il pulsante "Scarica" restava puntato al PDF di PRIMA: caricando un altro file il
+  // riquadro tornava visibile (per l'anteprima dell'originale) con dentro i numeri, la
+  // miniatura e il collegamento della compressione precedente. Si poteva scaricare il
+  // file sbagliato senza accorgersene.
+  if(outUrl){URL.revokeObjectURL(outUrl);outUrl=null;}
+  const a=$("download");a.removeAttribute("href");a.removeAttribute("download");a.classList.add("off");
+  $("rAfter").innerHTML="&mdash;";$("rSaved").innerHTML="&mdash;";$("pgNote").textContent="";
+  const c=$("thComp");c.getContext("2d").clearRect(0,0,c.width,c.height);c.width=c.width;
+}
 async function loadFile(file){
-  if(file.type!=="application/pdf"){setErr("Serve un file PDF.");return;}
+  const sembraPdf = file.type==="application/pdf" || /\.pdf$/i.test(file.name);
+  if(!sembraPdf){setErr("Serve un file PDF.");return;}      // su alcuni sistemi il tipo arriva vuoto: guardo anche il nome
+  if(inCorso){setErr("Sto comprimendo l'altro file: aspetta che finisca.");return;}
   srcName=file.name;$("fileName").textContent=file.name+" · "+fmt(file.size);
   srcBytes=new Uint8Array(await file.arrayBuffer());
   go.disabled=false;result.classList.remove("show");
+  azzeraRisultato();
   if(location.protocol!=="file:")setMsg("");
   // anteprima immediata dell'originale, cosi vedi subito che ha caricato
   try{ await renderThumb(srcBytes,$("thOrig")); result.classList.add("show"); $("rBefore").textContent=fmt(srcBytes.length);}catch(e){}
@@ -324,6 +338,8 @@ async function gsRun(bytes,d){
 
 async function compress(){
   if(!srcBytes){setErr("Carica prima un PDF.");return;}
+  if(inCorso)return;
+  inCorso=true;
   go.disabled=true;
   try{
     setMsg("Comprimo… puo richiedere qualche secondo.");
@@ -340,12 +356,12 @@ async function compress(){
     $("pgNote").textContent=pdf.numPages+" pagine · "+dpi+" dpi";
     if(outUrl)URL.revokeObjectURL(outUrl);
     outUrl=URL.createObjectURL(new Blob([finalBytes],{type:"application/pdf"}));
-    const a=$("download");a.href=outUrl;a.download=srcName.replace(/\.pdf$/i,"")+"_compresso.pdf";
+    const a=$("download");a.href=outUrl;a.download=srcName.replace(/\.pdf$/i,"")+"_compresso.pdf";a.classList.remove("off");
     await renderThumb(finalBytes,$("thComp"));
     result.classList.add("show");
     setMsg(gained?"Fatto — risparmio del "+pct+"%.":"Nessuna riduzione utile a questo DPI: prova un valore piu basso.");
-  }catch(e){ setErr("Errore: "+(e.message||e)); }
-  finally{ go.disabled=false; }
+  }catch(e){ setErr("Errore: "+(e.message||e)); azzeraRisultato(); }
+  finally{ go.disabled=false; inCorso=false; }
 }
 
 async function renderThumb(bytes,canvas){
@@ -359,7 +375,7 @@ async function renderThumb(bytes,canvas){
 }
 go.addEventListener("click",compress);
 </script>
-<script>window.VERSIONE="70";</script>
+<script>window.VERSIONE="71";</script>
 <script src="versione.js"></script>
 </body>
 </html>
