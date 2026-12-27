@@ -809,6 +809,12 @@ async function prepareImageForExport(pd, boxWmm, boxHmm, dpi){
   const canvas = document.createElement('canvas');
   canvas.width = wpx; canvas.height = hpx;
   const ctx = canvas.getContext('2d');
+  // Fondo bianco PRIMA di disegnare: la tela nasce trasparente e il JPEG non conosce la
+  // trasparenza, quindi tutto quello che la foto non copriva (zoom ridotto, foto spostata
+  // oltre il bordo, PNG con sfondo trasparente) usciva NERO nel PDF - una cornice nera
+  // intorno alla foto sul foglio stampato.
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, wpx, hpx);
   ctx.drawImage(img, place.left, place.top, place.width, place.height);
   const byte = await telaInByte(canvas, 'image/jpeg', 0.85);
   canvas.width = canvas.height = 1; // libera la memoria della tela appena finito
@@ -1658,7 +1664,7 @@ renderLogoLibrary();
 refreshProjectList();
 </script>
 
-<script>window.VERSIONE="75";</script>
+<script>window.VERSIONE="76";</script>
 <script src="versione.js"></script>
 </body>
 </html>
