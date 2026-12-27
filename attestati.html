@@ -613,7 +613,7 @@ let caselleVuote = 0;
 function valueFor(f,row,anteprima){
   if(f.type==='fix')return f.value;
   const vars=FIELDS.filter(x=>x.type==='var');const idx=(f.col!=null)?f.col:vars.indexOf(f);
-  const v=row&&row[idx];
+  const v=row?row[idx]:undefined;                  // senza riga NON e' "casella vuota": e' l'anteprima a vuoto
   if(v!==undefined&&v!=='')return v;
   if(!anteprima&&row)caselleVuote++;
   return anteprima?f.label.toUpperCase():'';
@@ -771,6 +771,6 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     <div class="modal-note">Tutto (campi, testi, font, loghi, base) resta salvato dentro l'app, anche se cancelli i file dal computer.</div>
   </div>
 </div>
-<script>window.VERSIONE="81";</script>
+<script>window.VERSIONE="82";</script>
 <script src="versione.js"></script>
 </body></html>

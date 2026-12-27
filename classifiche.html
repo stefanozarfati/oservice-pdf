@@ -273,13 +273,19 @@ function clockToSeconds(str){
   // perche' sulla tastiera sono piu' a portata di mano e scriverli e' naturale.
   // Prima bastava che parseInt trovasse una cifra: "15.30" diventava 15 SECONDI senza un avviso,
   // e quell'atleta finiva primo in classifica.
-  const s = String(str).trim().replace(/[.,]/g, ':');
-  if (!/^\d{1,3}(:\d{1,2}){0,2}$/.test(s)) return null;
+  // Attenzione ai decimi: "15:30.5" ha gia' i due punti, quindi quel punto NON e' un
+  // separatore ma la frazione di secondo. Scambiarlo per separatore faceva diventare quel
+  // tempo 15 ORE 30 minuti e 5 secondi, in silenzio.
+  let s = String(str).trim(), frazione = 0;
+  const dec = s.match(/^(.*\d)[.,](\d{1,3})$/);
+  if (dec && dec[1].indexOf(':') >= 0) { s = dec[1]; frazione = Number('0.' + dec[2]) || 0; }
+  else s = s.replace(/[.,]/g, ':');                   // senza due punti, punto e virgola separano: "15.30" = 15:30
+  if (!/^\d{1,4}(:\d{1,2}){0,2}$/.test(s)) return null;
   const parts = s.split(':').map(p=>parseInt(p,10));
   if (parts.some(isNaN)) return null;
-  if (parts.length===3) return (parts[1]>59||parts[2]>59) ? null : parts[0]*3600+parts[1]*60+parts[2];
-  if (parts.length===2) return (parts[1]>59) ? null : parts[0]*60+parts[1];
-  return parts[0];                                    // un numero solo = secondi, come prima
+  if (parts.length===3) return (parts[1]>59||parts[2]>59) ? null : parts[0]*3600+parts[1]*60+parts[2]+frazione;
+  if (parts.length===2) return (parts[1]>59) ? null : parts[0]*60+parts[1]+frazione;
+  return parts[0]+frazione;                           // un numero solo = secondi, come prima
 }
 let _uid = 0;
 function uid(){ return 'r'+(++_uid); }
@@ -415,10 +421,11 @@ function recomputeClass(cls, scoreMode){
   // il buco mandava in errore tutta la pagina, e lo stato rotto finiva anche in memoria —
   // ricaricando non si apriva piu' niente. Verificato il 27/12/2026.
   manual.forEach(r=>{
-    let idx = Math.min(Math.max(r.manualPosition-1,0), total-1);
-    while(idx<total && finalOrder[idx]) idx++;
-    if(idx>=total) idx = finalOrder.indexOf(null);
-    if(idx>=0) finalOrder[idx]=r;
+    const voluto = Math.min(Math.max(r.manualPosition-1,0), total-1);
+    let idx = voluto;
+    while(idx<total && finalOrder[idx]) idx++;         // prima il posto libero subito sotto
+    if(idx>=total){ idx = voluto; while(idx>=0 && finalOrder[idx]) idx--; }   // in coda non c'e' posto: si sale
+    if(idx>=0 && idx<total) finalOrder[idx]=r;
   });
   let ai=0;
   for(let i=0;i<total;i++){ if(finalOrder[i]===null && ai<auto.length) finalOrder[i]=auto[ai++]; }
@@ -1986,7 +1993,7 @@ window.addEventListener('DOMContentLoaded', () => {
   }
 });
 </script>
-<script>window.VERSIONE="81";</script>
+<script>window.VERSIONE="82";</script>
 <script src="versione.js"></script>
 </body>
 </html>

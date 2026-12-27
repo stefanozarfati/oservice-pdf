@@ -24,7 +24,20 @@
       // nessuno strumento si sarebbe aperto.
       if ('serviceWorker' in navigator) {
         const reg = await navigator.serviceWorker.getRegistration();
-        if (reg) { if (reg.waiting) reg.waiting.postMessage('aggiornati'); await reg.update(); }
+        if (reg) {
+          if (reg.waiting) reg.waiting.postMessage('aggiornati');
+          await reg.update();
+          // Si aspetta che il service worker nuovo sia davvero attivo (al massimo 8 secondi):
+          // ricaricando subito, la pagina arrivava nuova dalla rete ma i file statici (librerie,
+          // font) ancora dalla cache vecchia, e per un giro giravano disallineati.
+          const nuovo = reg.installing || reg.waiting;
+          if (nuovo) await new Promise(function (fatto) {
+            const scadenza = setTimeout(fatto, 8000);
+            nuovo.addEventListener('statechange', function () {
+              if (nuovo.state === 'activated' || nuovo.state === 'redundant') { clearTimeout(scadenza); fatto(); }
+            });
+          });
+        }
       }
       location.reload();
     } catch (e) { /* senza rete non si aggiorna: l'app funziona lo stesso */ }
