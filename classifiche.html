@@ -619,6 +619,45 @@ function drawSharedEventHeader(p) {
   return boxY - 14;
 }
 
+/* ---------- nomi stranieri e font standard del PDF ----------
+   Helvetica standard sa scrivere solo i caratteri WinAnsi: gli accenti italiani,
+   francesi e tedeschi ci sono tutti (é à ü ö ñ ç), ma le lettere slave e dell'est
+   no (Č č Ž ž Š š Ł ł Đ đ Ş Ţ). Prima bastava un atleta sloveno o croato in elenco
+   e l'esportazione si fermava con "WinAnsi cannot encode", senza PDF: a una
+   premiazione e' un disastro. Adesso SOLO quelle lettere vengono avvicinate alla
+   versione senza segno (Č -> C, ž -> z), le altre restano come sono, e a fine
+   esportazione si avvisa di quali nomi sono stati cambiati. */
+const WINANSI_EXTRA = { 'Ł':'L','ł':'l','Đ':'D','đ':'d','Ħ':'H','ħ':'h','Ŧ':'T','ŧ':'t','Œ':'OE','œ':'oe','ı':'i','ſ':'s','„':'"','‚':"'",'•':'-','₂':'2','№':'n.' };
+let nomiAvvicinati = [];                              // riempito a ogni esportazione, letto dal pulsante
+function waChar(font, ch) {
+  try { font.encodeText(ch); return ch; } catch (e) {}
+  const senzaSegno = ch.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (senzaSegno && senzaSegno !== ch) { try { font.encodeText(senzaSegno); return senzaSegno; } catch (e) {} }
+  if (WINANSI_EXTRA[ch] !== undefined) { try { font.encodeText(WINANSI_EXTRA[ch]); return WINANSI_EXTRA[ch]; } catch (e) {} }
+  return '';                                          // carattere che non si puo' proprio scrivere: via
+}
+function waText(font, str) {
+  if (str === null || str === undefined || str === '') return str;
+  const s = String(str);
+  try { font.encodeText(s); return s; } catch (e) {}   // il caso normale: nessun lavoro
+  let out = '';
+  for (const ch of s) out += waChar(font, ch);
+  if (out !== s) nomiAvvicinati.push(s + ' → ' + out);
+  return out;
+}
+// Copia dei dati con i soli testi che finiscono nel PDF resi scrivibili. L'originale non si tocca:
+// a schermo, nell'archivio e nel backup i nomi restano scritti giusti.
+function datiScrivibili(font, ev) {
+  const w = (x) => waText(font, x);
+  return Object.assign({}, ev, {
+    eventName: w(ev.eventName),
+    classes: (ev.classes || []).map(c => Object.assign({}, c, {
+      name: w(c.name),
+      results: (c.results || []).map(r => Object.assign({}, r, { family: w(r.family), given: w(r.given), org: w(r.org) })),
+    })),
+  });
+}
+
 // Piè di pagina aziendale (discreto): sottile linea arancione + 2 righe di testo centrate, su OGNI pagina.
 // Identico per classifica e intertempi. Quando e' attivo le righe si fermano FOOTER_RESERVE pt più in alto.
 const FOOTER_RESERVE = 14;
@@ -660,6 +699,16 @@ function drawFooterOnAllPages(pdfDoc, rgb, fontBold, fontRegular, f, MARGIN, CON
 // pdfgen_shared.js per palette, intestazione, formato data e restringimento font, cosi' resta
 // sempre identico al motore degli intertempi (niente più copie che si disallineano).
 
+function avvisaNomiAvvicinati() {
+  if (!nomiAvvicinati.length) return;
+  const unici = [...new Set(nomiAvvicinati)];
+  alert('Il font standard del PDF non contiene qualche lettera (succede con i nomi slavi).\n'
+      + 'Nel PDF sono state scritte cosi\u2019:\n\n' + unici.slice(0, 12).join('\n')
+      + (unici.length > 12 ? '\n… e altri ' + (unici.length - 12) : '')
+      + '\n\nA schermo e nell\u2019archivio i nomi restano scritti giusti.');
+  nomiAvvicinati = [];
+}
+
 function buildClassificaPdf(PDFLib, eventData, options) {
   const { PDFDocument, StandardFonts, rgb } = PDFLib;
 
@@ -683,6 +732,7 @@ function buildClassificaPdf(PDFLib, eventData, options) {
     const pdfDoc = await PDFDocument.create();
     const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
     const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+    eventData = datiScrivibili(fontRegular, eventData);   // nomi slavi e simboli strani: avvicinati, mai piu' un PDF che non esce
 
     async function embedLogo(bytes, type) {
       if (!bytes) return null;
@@ -1023,6 +1073,7 @@ function buildSplitsPdf(PDFLib, eventData, options) {
     const pdfDoc = await PDFDocument.create();
     const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
     const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+    eventData = datiScrivibili(fontRegular, eventData);   // nomi slavi e simboli strani: avvicinati, mai piu' un PDF che non esce
 
     async function embedLogo(bytes, type) {
       if (!bytes) return null;
@@ -1817,6 +1868,7 @@ document.getElementById('exportSplitsBtn').addEventListener('click', async () =>
       return;
     }
     const nameOrder = document.querySelector('input[name="nameOrder"]:checked').value;
+    nomiAvvicinati = [];
     const bytes = await buildSplitsPdf(window.PDFLib, eventData, {
       nameOrder,
       baseColorHex: document.getElementById('baseColorPicker').value,
@@ -1827,6 +1879,7 @@ document.getElementById('exportSplitsBtn').addEventListener('click', async () =>
       footer: readFooterFromUI(),
     });
     downloadBytes(bytes, 'intertempi.pdf', 'application/pdf');
+    avvisaNomiAvvicinati();
   } catch (err) {
     alert('Errore nella generazione del PDF intertempi: ' + err.message);
   } finally {
@@ -1870,8 +1923,10 @@ document.getElementById('exportPdfBtn').addEventListener('click', async () => {
       footer: readFooterFromUI(),
       minFont: readMinFont(),
     };
+    nomiAvvicinati = [];
     const bytes = await buildClassificaPdf(window.PDFLib, eventData, options);
     downloadBytes(bytes, 'classifica.pdf', 'application/pdf');
+    avvisaNomiAvvicinati();
   } catch (err) {
     alert('Errore nella generazione del PDF: ' + err.message);
   } finally {
@@ -1888,7 +1943,7 @@ window.addEventListener('DOMContentLoaded', () => {
   }
 });
 </script>
-<script>window.VERSIONE="61";</script>
+<script>window.VERSIONE="62";</script>
 <script src="versione.js"></script>
 </body>
 </html>
