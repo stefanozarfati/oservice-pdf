@@ -197,13 +197,26 @@ async function loadBase(f){
       $('#stage').style.aspectRatio='210/148.5';
     }
   } else {
-    const url=URL.createObjectURL(new Blob([bytes],{type:f.type}));
-    BASE={kind:'img',bytes,mime:f.type==='image/png'?'image/png':(f.type==='image/jpeg'?'image/jpeg':'image/png'),url};
-    if(BASE.mime==='image/png'||BASE.mime==='image/jpeg'){} else {
-      // converto in png per pdf-lib
-      const img=await new Promise(r=>{const x=new Image();x.onload=()=>r(x);x.src=url;});
-      const cv=document.createElement('canvas');cv.width=img.naturalWidth;cv.height=img.naturalHeight;cv.getContext('2d').drawImage(img,0,0);
-      const blob=await new Promise(r=>cv.toBlob(r,'image/png'));BASE.bytes=new Uint8Array(await blob.arrayBuffer());BASE.mime='image/png';
+    const url=URL.createObjectURL(new Blob([bytes],{type:f.type||'application/octet-stream'}));
+    const giaBuona=(f.type==='image/png'||f.type==='image/jpeg');
+    BASE={kind:'img',bytes,mime:giaBuona?f.type:'image/png',url};
+    if(!giaBuona){
+      // WebP, GIF, BMP, AVIF, HEIC...: pdf-lib sa incorporare solo PNG e JPEG, quindi si converte.
+      // Prima questa conversione non partiva MAI: il tipo veniva gia' riscritto a 'image/png' una
+      // riga sopra, cosi' il controllo era sempre vero e i byte originali finivano in embedPng.
+      // Risultato: la generazione si fermava con un errore incomprensibile.
+      try{
+        const img=await new Promise((res,rej)=>{const x=new Image();x.onload=()=>res(x);x.onerror=()=>rej(new Error('non leggibile'));x.src=url;});
+        if(!img.naturalWidth)throw new Error('senza dimensioni');
+        const cv=document.createElement('canvas');cv.width=img.naturalWidth;cv.height=img.naturalHeight;
+        cv.getContext('2d').drawImage(img,0,0);
+        const blob=await new Promise(r=>cv.toBlob(r,'image/png'));
+        BASE.bytes=new Uint8Array(await blob.arrayBuffer());BASE.mime='image/png';
+      }catch(err){
+        BASE=null;$('#baseimg').src='';$('#baseimg').alt='';
+        alert('Questa immagine non si puo\u2019 usare come base ('+(f.type||'tipo sconosciuto')+'): il browser non riesce ad aprirla.\nSalvala in PNG o JPEG e riprova.');
+        renderOverlay();return;
+      }
     }
     $('#baseimg').src=url;
   }
@@ -631,7 +644,8 @@ function renderOverlay(){
       let _sz=f.size;const _szMin=Math.max(8,Math.round(f.size*0.5));let _lines;
       do{_mctx.font=(FONTS[f.font]&&FONTS[f.font].weight||400)+' '+(_sz*pxPerPt)+'px '+((FONTS[f.font]&&FONTS[f.font].css)||'sans-serif');
         _lines=wrapByMeasure(s=>_mctx.measureText(s).width,valueFor(f,r,true),_maxW);
-        if(_lines.length<=_maxLines||_sz<=_szMin)break;_sz--;}while(true);
+        const _larga=_lines.some(l=>_mctx.measureText(l).width>_maxW+0.5);
+        if((_lines.length<=_maxLines&&!_larga)||_sz<=_szMin)break;_sz--;}while(true);
       el.style.fontSize=(_sz*pxPerPt)+'px';el.textContent=_lines.join('\n');}
     el.onmousedown=e=>startDrag(e,f);
     el.onclick=e=>{e.stopPropagation();sel=f.id;renderFields();renderOverlay();};
@@ -679,7 +693,12 @@ $('#gen').onclick=async()=>{
         if(f.diamond){const dd=Math.max(2.4,f.thick*2.4);page.drawSvgPath('M '+(-dd)+' 0 L 0 '+(-dd)+' L '+dd+' 0 L 0 '+dd+' Z',{x:cx,y:cy,color:col});}
         continue;}
       const font=await embFont(doc,f.font,fontCache);const txt=valueFor(f,row);const al=f.align||'center';const maxWpt=((f.maxw||100)/100)*W;let _pdfSz=f.size;const _pdfSzMin=Math.max(8,Math.round(f.size*0.5));const _pdfML=f.maxLines||99;
-    let lines;do{lines=wrapText(font,txt,_pdfSz,maxWpt);if(lines.length<=_pdfML||_pdfSz<=_pdfSzMin)break;_pdfSz--;}while(true);
+    // Si scende di corpo finche' il testo non entra: sia per numero di righe sia per LARGHEZZA.
+    // Prima si guardavano solo le righe: un cognome lungo senza spazi (o un nome doppio che non
+    // si puo' spezzare) restava a corpo pieno e sbordava dal foglio senza avvisare.
+    let lines;do{lines=wrapText(font,txt,_pdfSz,maxWpt);
+      const troppoLarga=lines.some(l=>font.widthOfTextAtSize(l,_pdfSz)>maxWpt+0.5);
+      if((lines.length<=_pdfML&&!troppoLarga)||_pdfSz<=_pdfSzMin)break;_pdfSz--;}while(true);
     const lh=_pdfSz*1.18;const blockH=(lines.length-1)*lh;const yPt=oy+H-(f.y/100)*H;lines.forEach((ln,li)=>{const tw=font.widthOfTextAtSize(ln,_pdfSz);let tx=ox+(f.x/100)*W;if(al==='center')tx-=tw/2;else if(al==='right')tx-=tw;const ty=yPt+blockH/2-li*lh-_pdfSz*0.35;page.drawText(ln,{x:tx,y:ty,size:_pdfSz,font,color:hex(f.color)});});}};
     const [W5,H5]=A5L;
     if(LAY==='1'){
@@ -743,6 +762,6 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     <div class="modal-note">Tutto (campi, testi, font, loghi, base) resta salvato dentro l'app, anche se cancelli i file dal computer.</div>
   </div>
 </div>
-<script>window.VERSIONE="72";</script>
+<script>window.VERSIONE="73";</script>
 <script src="versione.js"></script>
 </body></html>
