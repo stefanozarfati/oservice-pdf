@@ -340,7 +340,10 @@ function parseIofXml(xmlText, invert){
       } else {
         warnings.push(`Nessun risultato per ${given} ${family}.`);
       }
-      return { id: uid(), family, given, org, timeSec: (status==='OK') ? timeSec : null, status, rawStatus, score, penalty, manualPosition: null, computedPosition: null, timeBehindSec: 0, splits, controlCard };
+      // timeSecFile = il tempo che c'era nel file, anche per chi non e' classificato: se poi
+      // l'atleta viene rimesso in gara (punzonatura verificata a mano) il tempo torna da solo,
+      // invece di sparire per sempre e dover essere riscritto a memoria.
+      return { id: uid(), family, given, org, timeSec: (status==='OK') ? timeSec : null, timeSecFile: timeSec, status, rawStatus, score, penalty, manualPosition: null, computedPosition: null, timeBehindSec: 0, splits, controlCard };
     });
     return { name: className, results };
   });
@@ -431,6 +434,7 @@ function recomputeClass(cls, scoreMode){
     r.computedPosition = exAequo ? prec.computedPosition : i+1;
     r.timeBehindSec=(!scoreMode && leaderTime!==null && r.timeSec!==null)?(r.timeSec-leaderTime):0;
   });
+  others.forEach(r => { r.computedPosition = null; r.timeBehindSec = 0; });   // fuori classifica: niente posizione vecchia appiccicata addosso
   cls.results = [...ordinati, ...others];
 }
 
@@ -1391,7 +1395,11 @@ function attachHandlers(cls){
       rerender();
     };
 
-    tr.querySelector('.f-status').onchange = e => { rec.status = e.target.value; rerender(); };
+    tr.querySelector('.f-status').onchange = e => {
+      rec.status = e.target.value;
+      if (rec.status === 'OK' && (rec.timeSec === null || rec.timeSec === undefined) && rec.timeSecFile !== null && rec.timeSecFile !== undefined) rec.timeSec = rec.timeSecFile;
+      rerender();
+    };
 
     const swapBtn = tr.querySelector('[data-action="swap"]');
     if (swapBtn) swapBtn.onclick = () => { const t = rec.family; rec.family = rec.given; rec.given = t; rerender(); };
@@ -1960,7 +1968,7 @@ window.addEventListener('DOMContentLoaded', () => {
   }
 });
 </script>
-<script>window.VERSIONE="63";</script>
+<script>window.VERSIONE="64";</script>
 <script src="versione.js"></script>
 </body>
 </html>
