@@ -1474,11 +1474,23 @@ document.addEventListener('drop', async e => {
 
 /* ============ LOGO ============ */
 let currentLogoBytes = null, currentLogoType = null;
+// Da dove arriva il logo cliente: scelto a mano qui, oppure preso dall'archivio del cliente.
+// Serve per non portarselo dietro cambiando cliente (il logo di un cliente sulla classifica
+// di un altro e' una figuraccia), ma senza buttare via quello caricato a mano.
+let logoDaCliente = false;
+function dimenticaLogoCliente() {
+  currentLogoBytes = null; currentLogoType = null; logoDaCliente = false;
+  const p = document.getElementById('logoPreview');
+  if (p) { p.removeAttribute('src'); p.style.display = 'none'; }
+  const inp = document.getElementById('logoInput');
+  if (inp) inp.value = '';
+}
 document.getElementById('logoInput').addEventListener('change', async (e) => {
   const file = e.target.files[0];
-  if (!file) { currentLogoBytes = null; return; }
+  if (!file) { dimenticaLogoCliente(); return; }
   currentLogoBytes = new Uint8Array(await file.arrayBuffer());
   currentLogoType = file.type === 'image/jpeg' ? 'jpg' : 'png';
+  logoDaCliente = false;                               // scelto a mano: cambiando cliente resta
   const preview = document.getElementById('logoPreview');
   preview.src = URL.createObjectURL(file);
   preview.style.display = 'inline-block';
@@ -1686,6 +1698,7 @@ async function onClientSelected() {
   if (!currentClientId) {
     renameBtn.hidden = true; deleteBtn.hidden = true; logoRow.hidden = true; saveBtn.hidden = true;
     document.getElementById('clientEventsList').innerHTML = '';
+    if (logoDaCliente) dimenticaLogoCliente();         // senza cliente non resta il logo del cliente di prima
     return;
   }
   renameBtn.hidden = false; deleteBtn.hidden = false; logoRow.hidden = false;
@@ -1701,10 +1714,14 @@ async function onClientSelected() {
     // cosi' non va ricaricato ogni volta che si riapre una sua classifica.
     currentLogoBytes = base64ToBytes(client.logoBase64);
     currentLogoType = client.logoType;
+    logoDaCliente = true;
     const mainPreview = document.getElementById('logoPreview');
     mainPreview.src = mime; mainPreview.style.display = 'inline-block';
   } else {
     preview.style.display = 'none';
+    // Cliente senza logo: via quello del cliente di prima, altrimenti finiva nel suo PDF.
+    // Un logo caricato a mano invece resta: quello non appartiene a nessun cliente.
+    if (logoDaCliente) dimenticaLogoCliente();
   }
   await refreshEventsList();
 }
@@ -1943,7 +1960,7 @@ window.addEventListener('DOMContentLoaded', () => {
   }
 });
 </script>
-<script>window.VERSIONE="62";</script>
+<script>window.VERSIONE="63";</script>
 <script src="versione.js"></script>
 </body>
 </html>
