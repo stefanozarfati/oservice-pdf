@@ -970,6 +970,47 @@ async function getPdfFontForRun(doc, standardFonts, run, warnings){
   return standardFonts[mapFontKey(run.family, run.bold, run.italic)];
 }
 
+/* ---------- testo che il font sa davvero scrivere ----------
+   I font standard del PDF (Helvetica, Times, Courier) conoscono solo i caratteri WinAnsi:
+   accenti italiani, francesi e tedeschi si', ma lettere slave, frecce e simboli no — e
+   nemmeno un a capo o una tabulazione, che in un'etichetta ci finiscono con un tasto.
+   Bastava uno di questi e TUTTA l'esportazione si fermava (widthOfTextAtSize lancia
+   l'errore prima ancora di disegnare), senza PDF. Qui gli spazi strani diventano spazi
+   normali e i caratteri impossibili vengono avvicinati (→ diventa ->, Č diventa C).
+   Con un font incorporato dalla Suite, che conosce tutto, non si tocca niente. */
+const WINANSI_EXTRA = { '\u0141':'L','\u0142':'l','\u0110':'D','\u0111':'d','\u0152':'OE','\u0153':'oe',
+  '\u2192':'->','\u2190':'<-','\u2194':'<->','\u21d2':'=>','\u2013':'-','\u2014':'-','\u2026':'...',
+  '\u2022':'-','\u2019':"'",'\u2018':"'",'\u201c':'"','\u201d':'"','\u00a0':' ','\u200b':'' };
+// Un carattere si puo' scrivere solo se il font lo codifica E ha davvero il segno:
+// con un font incorporato la freccia non da' errore, ma esce un quadratino vuoto.
+function puoScrivere(font, ch){
+  try{ font.widthOfTextAtSize(ch, 10); }catch(e){ return false; }
+  const ff = font && font.embedder && font.embedder.font;
+  if(ff && typeof ff.hasGlyphForCodePoint === 'function'){ try{ return !!ff.hasGlyphForCodePoint(ch.codePointAt(0)); }catch(e){} }
+  return true;
+}
+function scrivibile(font, testo, warnings){
+  if(testo===null||testo===undefined||testo==='') return testo;
+  const t = String(testo).replace(/[\s\u00a0]+/g, ' ');     // a capo, tabulazioni, spazi uniti: spazi normali
+  const ff = font && font.embedder && font.embedder.font;
+  const controllaSegni = !!(ff && typeof ff.hasGlyphForCodePoint === 'function');
+  if(!controllaSegni){ try{ font.widthOfTextAtSize(t, 10); return t; }catch(e){} }   // font standard tutto a posto: via libera
+  let out = '', cambiato = false;
+  for(const ch of t){
+    if(puoScrivere(font, ch)){ out += ch; continue; }
+    cambiato = true;
+    const senza = ch.normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+    if(senza && senza !== ch && [...senza].every(c => puoScrivere(font, c))){ out += senza; continue; }
+    const alt = WINANSI_EXTRA[ch];
+    if(alt !== undefined && [...alt].every(c => puoScrivere(font, c))){ out += alt; continue; }
+  }
+  if(cambiato && warnings && !warnings.caratteriAvvisati){
+    warnings.caratteriAvvisati = true;
+    warnings.push('Alcuni caratteri non esistono nel font scelto (lettere straniere, frecce, simboli): nel PDF sono stati sostituiti con i piu\u2019 simili, o tolti. Per averli identici serve un font che li contenga.');
+  }
+  return out;
+}
+
 async function layoutRuns(runs, maxWidthPt, doc, standardFonts, warnings){
   const lines = [[]];
   for(const run of runs){
@@ -977,7 +1018,9 @@ async function layoutRuns(runs, maxWidthPt, doc, standardFonts, warnings){
     const sizePt = (run.sizePx/currentScale) * MM_PT;
     const font = await getPdfFontForRun(doc, standardFonts, run, warnings);
     const color = parseCssColor(run.color);
-    for(const word of run.text.split(/(\s+)/).filter(s=>s.length)){
+    for(const word0 of run.text.split(/(\s+)/).filter(s=>s.length)){
+      const word = scrivibile(font, word0, warnings);
+      if(!word) continue;
       const width = font.widthOfTextAtSize(word, sizePt);
       let line = lines[lines.length-1];
       const used = line.reduce((s,it)=>s+it.width,0);
@@ -1070,7 +1113,8 @@ async function layoutFromPreview(container, doc, standardFonts, warnings){
       it.font = await getPdfFontForRun(doc, standardFonts, it.run, warnings);
       it.color = parseCssColor(it.run.color);
       it.underline = it.run.underline;
-      it.width = it.font.widthOfTextAtSize(it.text, it.size);
+      it.text = scrivibile(it.font, it.text, warnings);   // frecce, lettere straniere, a capo: avvicinati, mai un PDF mancato
+      it.width = it.text ? it.font.widthOfTextAtSize(it.text, it.size) : 0;
     }
     out.push({ items, yFromTopPt: (L.baseline - pRect.top) * mmPerPx * MM_PT });
   }
@@ -1190,8 +1234,8 @@ async function exportPDF(){
         page.drawLine({start:{x:boxXPt+halfW,y:boxYPt}, end:{x:boxXPt+halfW,y:boxYPt+boxHPt},
           color:rgb(0.78,0.81,0.84), thickness:0.75});
 
-        const labelTxt = (labelOverrides[i]!==undefined)?labelOverrides[i]:generateLabel(i,$('labelScheme').value);
-        const answerTxt = answerData[i]||'';
+        const labelTxt = scrivibile(lf, (labelOverrides[i]!==undefined)?labelOverrides[i]:generateLabel(i,$('labelScheme').value), warnings);
+        const answerTxt = scrivibile(lf, answerData[i]||'', warnings);
         const fs = Math.max(7, boxHPt*0.42*(labelSizePct/100));
         if(labelTxt){
           const tw = lf.widthOfTextAtSize(labelTxt, fs);
@@ -1614,7 +1658,7 @@ renderLogoLibrary();
 refreshProjectList();
 </script>
 
-<script>window.VERSIONE="67";</script>
+<script>window.VERSIONE="68";</script>
 <script src="versione.js"></script>
 </body>
 </html>
