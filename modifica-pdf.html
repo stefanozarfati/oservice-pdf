@@ -1446,6 +1446,37 @@ async function embedTextFont(doc, sp) {
   const c = fontCaps(sp.font);
   return FontManager.embedPackagedFont(doc, sp.font, sp.bold && c.bold ? c.wb : c.wr, sp.italic && c.italic);
 }
+/* ---------- caratteri che il font non sa scrivere ----------
+   Con un font standard (Helvetica, Times, Courier) una lettera slava o una freccia fanno
+   fallire tutto l'inserimento; con un font incorporato non danno errore ma stampano un
+   quadratino vuoto, senza che nessuno se ne accorga. Qui si controlla segno per segno —
+   ai font incorporati lo si chiede a fontkit — e quello che manca viene avvicinato. */
+const WINANSI_EXTRA = { '\u0141':'L','\u0142':'l','\u0110':'D','\u0111':'d','\u0152':'OE','\u0153':'oe',
+  '\u2192':'->','\u2190':'<-','\u2194':'<->','\u21d2':'=>','\u2013':'-','\u2014':'-','\u2026':'...',
+  '\u2022':'-','\u2018':"'",'\u2019':"'",'\u201c':'"','\u201d':'"','\u00a0':' ','\u200b':'' };
+let testoAvvicinato = [];
+function puoScrivere(font, ch) {
+  try { font.widthOfTextAtSize(ch, 10); } catch (e) { return false; }
+  const ff = font && font.embedder && font.embedder.font;
+  if (ff && typeof ff.hasGlyphForCodePoint === 'function') { try { return !!ff.hasGlyphForCodePoint(ch.codePointAt(0)); } catch (e) {} }
+  return true;
+}
+function scrivibile(font, testo) {
+  if (!testo) return testo;
+  const ff = font && font.embedder && font.embedder.font;
+  const controllaSegni = !!(ff && typeof ff.hasGlyphForCodePoint === 'function');
+  if (!controllaSegni) { try { font.widthOfTextAtSize(testo, 10); return testo; } catch (e) {} }
+  let out = '';
+  for (const ch of testo) {
+    if (ch === '\n' || puoScrivere(font, ch)) { out += ch; continue; }
+    const senza = ch.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const alt = (senza && senza !== ch && [...senza].every((c) => puoScrivere(font, c))) ? senza
+              : (WINANSI_EXTRA[ch] !== undefined && [...WINANSI_EXTRA[ch]].every((c) => puoScrivere(font, c))) ? WINANSI_EXTRA[ch] : '';
+    testoAvvicinato.push(ch + (alt ? ' \u2192 ' + alt : ' (tolto)'));
+    out += alt;
+  }
+  return out;
+}
 async function drawTextOnPage(raw, pageIdx, sp, px, py, baseline) {
   const L = PDFLib;
   const src = await L.PDFDocument.load(raw, { updateMetadata: false });
@@ -1453,8 +1484,15 @@ async function drawTextOnPage(raw, pageIdx, sp, px, py, baseline) {
   const font = await embedTextFont(src, sp), page = src.getPage(pageIdx);
   const c = sp.color.replace('#', ''), col = L.rgb(parseInt(c.slice(0, 2), 16) / 255, parseInt(c.slice(2, 4), 16) / 255, parseInt(c.slice(4, 6), 16) / 255);
   const lh = sp.lh || sp.size * 1.2, asc = baseline ? 0 : font.heightAtSize(sp.size, { descender: false });
-  sp.text.split(/\r?\n/).forEach((ln, i) => { if (ln) page.drawText(ln, { x: px, y: py - asc - i * lh, size: sp.size, font, color: col }); });
+  testoAvvicinato = [];
+  const testo = scrivibile(font, sp.text);
+  testo.split(/\r?\n/).forEach((ln, i) => { if (ln) page.drawText(ln, { x: px, y: py - asc - i * lh, size: sp.size, font, color: col }); });
   return new Uint8Array(await src.save());
+}
+function notaCaratteri() {
+  if (!testoAvvicinato.length) return '';
+  const u = [...new Set(testoAvvicinato)];
+  return ' Attenzione: questo font non ha ' + (u.length === 1 ? 'un carattere' : u.length + ' caratteri') + ' (' + u.slice(0, 6).join(', ') + '): ' + (u.length === 1 ? 'sostituito' : 'sostituiti') + ' con il piu\u2019 simile.';
 }
 async function placeText(sp, px, py) {
   try {
@@ -1464,7 +1502,7 @@ async function placeText(sp, px, py) {
     const pageIdx = S.pageIndex; await loadBytes(out, pageIdx);
     const added = S.objs.slice(before).filter((o) => o.type === OBJ.TEXT);
     S.sel = added; drawOverlay(); updateGlobalUI();
-    setStatus('Testo aggiunto. Trascinalo, ridimensionalo o eliminalo; Ctrl+Z annulla.', 'ok');
+    setStatus('Testo aggiunto. Trascinalo, ridimensionalo o eliminalo; Ctrl+Z annulla.' + notaCaratteri(), 'ok');
   } catch (err) { await undo().catch(() => {}); setStatus('Testo non aggiunto: ' + (/encode|WinAnsi|glyph/i.test(err.message) ? 'il font scelto non contiene qualche carattere. Prova un altro font.' : err.message), 'err'); }
 }
 
@@ -1537,7 +1575,7 @@ async function applyTextEdit(sp) {
     const out = await drawTextOnPage(saveDoc(), S.pageIndex, sp, T.x, T.y, true);
     const pageIdx = S.pageIndex; await loadBytes(out, pageIdx);
     S.sel = S.objs.slice(before).filter((o) => o.type === OBJ.TEXT); drawOverlay(); updateGlobalUI();
-    setStatus('Testo modificato. Ctrl+Z annulla.', 'ok');
+    setStatus('Testo modificato. Ctrl+Z annulla.' + notaCaratteri(), 'ok');
   } catch (err) { await undo().catch(() => {}); setStatus('Modifica non riuscita: ' + (/encode|WinAnsi|glyph/i.test(err.message) ? 'il font scelto non contiene qualche carattere. Prova un altro font.' : err.message), 'err'); }
 }
 $('btnEditText').addEventListener('click', () => { flushNudge(); openTextEdit(); });
@@ -1583,7 +1621,7 @@ $('photoOk').addEventListener('click', async () => {
 
 window.__S = S; window.__test = { syncContent, saveDoc, wordGroup, selectInRect, selectAtPoint, textMetrics, renderRegion, renderDirty, undo, moveSelection, rotateSelection, reorderSelection, drawOverlay, openTextEdit, applyTextEdit, placePending, placeText, drawTextOnPage, readImage, resizeSelection, handleAt, handlePos, hitAll, hitObject, readObjects, controlGroup, isControlCircle, planPhoto, parseJpeg, mul, EXIF_M, page2dev, dev2page, get E() { return E; } };   // per i collaudi automatici
 </script>
-<script>window.VERSIONE="79";</script>
+<script>window.VERSIONE="80";</script>
 <script src="versione.js"></script>
 </body>
 </html>
