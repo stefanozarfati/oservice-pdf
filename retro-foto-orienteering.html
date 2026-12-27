@@ -360,12 +360,18 @@ function generateLabel(i, scheme){
 // per tutti gli altri formati (jpg, png, webp, gif, bmp...) non fa nulla, passa il file così com'è.
 async function fileToImageDataUrl(file){
   let srcFile = file;
+  const sembraHeic = /\.(heic|heif)$/i.test(file.name || '') || /hei[cf]/i.test(file.type || '');
   if(typeof HeicTo !== 'undefined'){
-    try{
-      if(await HeicTo.isHeic(file)){
-        srcFile = await HeicTo({ blob:file, type:'image/jpeg', quality:0.92 });
-      }
-    }catch(e){ /* se la rilevazione/conversione fallisce, si prova comunque col file originale */ }
+    let eHeic = false;
+    try{ eHeic = await HeicTo.isHeic(file); }catch(e){ eHeic = sembraHeic; }
+    if(eHeic){
+      // Prima, se la conversione falliva, si andava avanti col file HEIC originale: il browser
+      // non sa aprirlo, la foto spariva dalla casella e non lo diceva nessuno.
+      try{ srcFile = await HeicTo({ blob:file, type:'image/jpeg', quality:0.92 }); }
+      catch(e){ throw new Error('questa foto HEIC non si e\u2019 riuscita a convertire. Aprila sul telefono e condividila come JPEG.'); }
+    }
+  } else if(sembraHeic){
+    throw new Error('per le foto HEIC serve il convertitore, che la prima volta si scarica da internet.');
   }
   return new Promise((resolve, reject)=>{
     const reader = new FileReader();
@@ -451,7 +457,7 @@ photoFileInput.addEventListener('change', ()=>{
   fileToImageDataUrl(file)
     .then(rimpicciolisciFoto)
     .then(dataUrl => { photoData[idx] = {src:dataUrl, zoom:null, fx:0, fy:0}; recompute(); })
-    .catch(()=> alert('Non riesco a leggere questa immagine.'));
+    .catch(e=> alert('Non riesco a usare questa foto: ' + (e && e.message ? e.message : 'file non leggibile') ));
 });
 
 // ---- Formattazione testo: font e colore, anche su una sola lettera ----
@@ -582,7 +588,10 @@ function dbPut(store, value){
     const tx = db.transaction(store,'readwrite');
     tx.objectStore(store).put(value);
     tx.oncomplete = ()=>res();
-    tx.onerror = ()=>rej(tx.error);
+    // onabort serviva: senza, una transazione annullata (memoria piena) lasciava la promessa
+    // appesa e il salvataggio si piantava senza dire niente.
+    tx.onerror = ()=>rej(tx.error || new Error('archivio non raggiungibile'));
+    tx.onabort = ()=>rej(tx.error || new Error('salvataggio interrotto: forse la memoria del browser e\u2019 piena'));
   }));
 }
 function dbGet(store, key){
@@ -617,7 +626,8 @@ function dbDelete(store, key){
     const tx = db.transaction(store,'readwrite');
     tx.objectStore(store).delete(key);
     tx.oncomplete = ()=>res();
-    tx.onerror = ()=>rej(tx.error);
+    tx.onerror = ()=>rej(tx.error || new Error('archivio non raggiungibile'));
+    tx.onabort = ()=>rej(tx.error || new Error('operazione interrotta'));
   }));
 }
 
@@ -732,12 +742,21 @@ $('saveProjectBtn').addEventListener('click', ()=>{
     const btn = $('saveProjectBtn'), old = btn.textContent;
     btn.textContent = '✓ Salvato';
     setTimeout(()=> btn.textContent = old, 1400);
+  }).catch(e=>{
+    // Prima qui non c'era niente: se il salvataggio falliva, il segno di spunta non compariva
+    // e basta. Chi non ci faceva caso credeva di aver salvato, e il lavoro spariva.
+    const btn = $('saveProjectBtn'), old = btn.textContent;
+    btn.textContent = '✕ NON salvato';
+    setTimeout(()=> btn.textContent = old, 3000);
+    alert('Il progetto NON e\u2019 stato salvato: ' + (e && e.message ? e.message : 'errore dell\u2019archivio')
+        + '\n\nIl lavoro e\u2019 ancora qui a schermo: esporta il PDF, oppure libera spazio (foto o loghi pesanti) e riprova.');
   });
 });
 $('openProjectSel').addEventListener('change', ()=>{
   const name = $('openProjectSel').value;
   if(!name) return;
-  dbGet('projects', name).then(data=>{ if(data) applyProjectData(data); });
+  dbGet('projects', name).then(data=>{ if(data) applyProjectData(data); })
+    .catch(e=> alert('Non riesco ad aprire il progetto: ' + (e && e.message ? e.message : 'errore dell\u2019archivio')));
 });
 $('deleteProjectBtn').addEventListener('click', ()=>{
   const name = $('openProjectSel').value;
@@ -1555,7 +1574,7 @@ function loadFileIntoLogo(id, file){
   } else {
     fileToImageDataUrl(file)
       .then(dataUrl => setLogoImage(id, dataUrl))
-      .catch(()=> alert('Non riesco a leggere questa immagine.'));
+      .catch(e=> alert('Non riesco a usare questa immagine: ' + (e && e.message ? e.message : 'file non leggibile') ));
   }
 }
 
@@ -1664,7 +1683,7 @@ renderLogoLibrary();
 refreshProjectList();
 </script>
 
-<script>window.VERSIONE="80";</script>
+<script>window.VERSIONE="81";</script>
 <script src="versione.js"></script>
 </body>
 </html>
