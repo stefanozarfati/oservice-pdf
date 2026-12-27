@@ -1263,27 +1263,42 @@ async function openFile(f) {
   } catch (err) { setStatus(err.message, 'err'); if (!S.doc) { $('start').hidden = false; $('editor').hidden = true; } }
 }
 
-/* ---------- salvataggio finale: pdf-lib copyPages = file pulito ---------- */
+/* ---------- salvataggio finale ----------
+   Ricopiare le pagine in un documento nuovo con pdf-lib fa uscire un file pulito e
+   compatto, senza gli avanzi delle modifiche. Ma si copiano SOLO le pagine: tutto
+   quello che vive nel catalogo del PDF resta indietro — i LIVELLI delle mappe
+   (OCProperties/OCG), i moduli compilabili (AcroForm), i segnalibri e le
+   destinazioni con nome. Su una mappa di gara i livelli sono proprio la cosa da
+   non perdere, e sparivano in silenzio.
+   Quindi: se il PDF ha una di queste cose si salva com'esce dal motore (completo,
+   solo un po' piu' pesante); altrimenti si ripulisce come prima. */
+const DA_NON_PERDERE = { OCProperties: 'i livelli', AcroForm: 'i campi da compilare', Outlines: 'i segnalibri', Names: 'le destinazioni con nome' };
 async function cleanPdf(bytes) {
-  const { PDFDocument } = PDFLib;
+  const { PDFDocument, PDFName } = PDFLib;
   const src = await PDFDocument.load(bytes, { updateMetadata: false });
+  const tenuto = [];
+  try {
+    for (const k of Object.keys(DA_NON_PERDERE)) if (src.catalog.get(PDFName.of(k))) tenuto.push(DA_NON_PERDERE[k]);
+  } catch (_) { /* catalogo strano: nel dubbio si ripulisce come prima */ }
+  if (tenuto.length) return { bytes, tenuto };
   const out = await PDFDocument.create();
   const pages = await out.copyPages(src, src.getPageIndices());
   pages.forEach((p) => out.addPage(p));
-  return await out.save();
+  return { bytes: await out.save(), tenuto: [] };
 }
 $('btnSave').addEventListener('click', async () => {
   try {
     flushNudge();
     setStatus('Preparo il file…');
-    const clean = await cleanPdf(saveDoc());
+    const { bytes: clean, tenuto } = await cleanPdf(saveDoc());
     const url = URL.createObjectURL(new Blob([clean], { type: 'application/pdf' }));
     const a = document.createElement('a'); a.href = url; a.download = S.fileName + '-modificato.pdf';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
     S.dirty = false;                                     // salvato: nessun avviso di modifiche perse (l'annulla resta disponibile)
     updateGlobalUI();
-    setStatus('Salvato: ' + S.fileName + '-modificato.pdf (' + (clean.length / 1048576).toFixed(2).replace('.', ',') + ' MB).', 'ok');
+    setStatus('Salvato: ' + S.fileName + '-modificato.pdf (' + (clean.length / 1048576).toFixed(2).replace('.', ',') + ' MB)'
+      + (tenuto.length ? '. Il file non e\u2019 stato compattato per non perdere ' + tenuto.join(' e ') + '.' : '.'), 'ok');
   } catch (err) { setStatus('Salvataggio non riuscito: ' + err.message, 'err'); }
 });
 
@@ -1530,7 +1545,7 @@ $('photoOk').addEventListener('click', async () => {
 
 window.__S = S; window.__test = { syncContent, saveDoc, wordGroup, selectInRect, selectAtPoint, textMetrics, renderRegion, renderDirty, undo, moveSelection, rotateSelection, reorderSelection, drawOverlay, openTextEdit, applyTextEdit, placePending, placeText, drawTextOnPage, readImage, resizeSelection, handleAt, handlePos, hitAll, hitObject, readObjects, controlGroup, isControlCircle, planPhoto, parseJpeg, mul, EXIF_M, page2dev, dev2page, get E() { return E; } };   // per i collaudi automatici
 </script>
-<script>window.VERSIONE="69";</script>
+<script>window.VERSIONE="70";</script>
 <script src="versione.js"></script>
 </body>
 </html>
